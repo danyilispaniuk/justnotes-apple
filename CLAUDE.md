@@ -30,7 +30,7 @@ Keep it short and true to the code. Remove anything that is no longer accurate.
 
 ## Build and run (on a Mac)
 
-The Xcode project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen), so the `.xcodeproj` is not hand-written:
+The Xcode project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen), so the `.xcodeproj` is not hand-written and is git-ignored:
 
 ```bash
 brew install xcodegen
@@ -68,8 +68,8 @@ JustNotesTests/
 
 ## Roadmap
 
-### Phase 1: main page with sample notes (code written, not yet built)
-- [x] Project spec (`project.yml`, XcodeGen); `.xcodeproj` still to be generated on a Mac
+### Phase 1: main page with sample notes (builds; not yet tested)
+- [x] Project spec (`project.yml`, XcodeGen); `.xcodeproj` generated on a Mac
 - [x] `Note` model
 - [x] Sample notes, seeded once on first launch, plus preview container
 - [x] `NotesListView`: title, newest-first sort, search, adaptive grid, empty states (`ContentUnavailableView`)
@@ -77,7 +77,8 @@ JustNotesTests/
 - [x] Tap opens read-only `NoteDetailView`
 - [x] **+** button (placeholder until phase 2)
 - [x] Tests: search filter; seeding runs only on an empty store
-- [ ] Build on a Mac and fix any compile errors; run the tests
+- [x] Build on a Mac (0 errors)
+- [ ] Run the tests
 - [ ] Check on iPhone and iPad simulators, portrait and landscape; relaunch keeps notes and doesn't re-seed
 - [ ] App icon from `../justnotes-android/justnotes-big.png` (no asset catalog yet)
 
@@ -102,5 +103,6 @@ JustNotesTests/
 
 ## Changelog
 
+- **2026-10-21:** Generated `JustNotes.xcodeproj` with XcodeGen on a Mac; the project builds with 0 errors and no code changes needed. Tests and the simulator checks are still to be run. Added `*.xcodeproj` to `.gitignore`, since the project is generated from `project.yml`.
 - **2026-10-19:** Phase 1 code written: `Note` model, sample notes with one-time seeding, main page with grid, search and empty states, `NoteCard`, read-only `NoteDetailView`, placeholder **+** button, Swift Testing tests, and `project.yml`. Written on Windows: **not compiled, run or tested yet**. No app icon.
 - **2026-10-19:** Created CLAUDE.md with the project description and the phase 1 plan. No app code yet.
