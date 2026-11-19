@@ -6,14 +6,15 @@ struct NoteCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // Title is always shown in full; text grows from 1 to 7 lines, like Google Keep.
             Text(note.title)
                 .font(.headline)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
 
             if !note.text.isEmpty {
                 Text(note.text)
                     .font(.subheadline)
-                    .lineLimit(6)
+                    .lineLimit(7)
             }
 
             Text(note.updated.formatted(date: .abbreviated, time: .shortened))
@@ -23,7 +24,7 @@ struct NoteCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: 12))
         .contentShape(RoundedRectangle(cornerRadius: 12))
     }
 }

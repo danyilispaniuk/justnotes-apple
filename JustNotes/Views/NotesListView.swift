@@ -6,8 +6,6 @@ struct NotesListView: View {
     @Query(sort: \Note.updated, order: .reverse) private var notes: [Note]
     @State private var searchText = ""
 
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .top)]
-
     private var filteredNotes: [Note] {
         notes.filter { $0.matches(searchText) }
     }
@@ -25,6 +23,7 @@ struct NotesListView: View {
                         Button(action: addNote) {
                             Label("New note", systemImage: "plus")
                         }
+                        .keyboardShortcut("n")
                     }
                 }
         }
@@ -42,7 +41,7 @@ struct NotesListView: View {
             ContentUnavailableView.search(text: searchText)
         } else {
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 12) {
+                MasonryLayout(minColumnWidth: 150, spacing: 12) {
                     ForEach(filteredNotes) { note in
                         NavigationLink(value: note) {
                             NoteCard(note: note)

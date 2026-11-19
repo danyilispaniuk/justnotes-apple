@@ -24,5 +24,8 @@ struct JustNotesApp: App {
             NotesListView()
         }
         .modelContainer(container)
+        #if os(macOS)
+        .defaultSize(width: 900, height: 650)
+        #endif
     }
 }

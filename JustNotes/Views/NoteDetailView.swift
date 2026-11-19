@@ -22,7 +22,9 @@ struct NoteDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 }
 

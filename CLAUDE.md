@@ -1,6 +1,6 @@
-# JustNotes for iOS / iPadOS
+# JustNotes for iOS / iPadOS / macOS
 
-A native SwiftUI notes app for iPhone and iPad, modelled on the Android app in `../justnotes-android`. Unlike the Android version, it has **no API or network layer**: all notes are stored locally on the device.
+A native SwiftUI notes app for iPhone, iPad and Mac, modelled on the Android app in `../justnotes-android`. Unlike the Android version, it has **no API or network layer**: all notes are stored locally on the device.
 
 ## Keeping this file current
 
@@ -22,46 +22,58 @@ Keep it short and true to the code. Remove anything that is no longer accurate.
 ## Tech stack
 
 - Swift, SwiftUI, SwiftData
-- Deployment target: iOS / iPadOS 17.0 (needed for SwiftData)
-- Devices: iPhone and iPad (universal app)
+- Deployment target: iOS / iPadOS 17.6, macOS 14.0 (SwiftData needs iOS 17 / macOS 14)
+- Devices: iPhone, iPad and Mac (native SwiftUI macOS app, not Mac Catalyst), from one app target
 - No third-party dependencies
+- Xcode 27. The project uses Xcode 27's `project.xcproj` format, so older Xcode versions can't open it.
 - Needs macOS with Xcode to build and run. The main dev machine is Windows, so Swift files can be written there but must be built on a Mac.
-- Tests use Swift Testing (`import Testing`, Xcode 16+).
+- Tests use Swift Testing (`import Testing`).
 
 ## Build and run (on a Mac)
 
-The Xcode project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen), so the `.xcodeproj` is not hand-written and is git-ignored:
+Open `JustNotes.xcodeproj` in Xcode. It was created in Xcode's UI and is committed to git; only `xcuserdata/` is ignored.
+
+The `JustNotes` folder is linked as a whole, so new files added under it are picked up automatically. Build and run with `Cmd+R` on an iPhone or iPad simulator.
+
+Tests: `Cmd+U` in Xcode, or `xcodebuild test -scheme JustNotes -destination 'platform=iOS Simulator,name=<simulator>'`. **There is no test target yet**, so tests can't run until one is added (see Roadmap).
+
+## Build on an iPad (Swift Playgrounds)
+
+`JustNotes.swiftpm` is a Swift Playgrounds app package. Only its `Package.swift` is in git; the Swift sources are copied in from `JustNotes/`:
 
 ```bash
-brew install xcodegen
-xcodegen generate
-open JustNotes.xcodeproj
+bash scripts/make-playgrounds.sh
 ```
 
-Re-run `xcodegen generate` after adding or removing files. Tests: `Cmd+U` in Xcode, or
-`xcodebuild test -scheme JustNotes -destination 'platform=iOS Simulator,name=iPhone 16'`.
+Then copy the whole `JustNotes.swiftpm` folder to iCloud Drive and open it on the iPad from the Files app. Run the script again after any code change. Playgrounds can't run the unit tests, and edits made on the iPad don't come back to the repo automatically: copy changed files back into `JustNotes/` by hand. `JustNotes/` is always the source of truth.
 
 ## Architecture
 
 - **Model:** `Note` is a SwiftData `@Model` with `id: UUID` (unique), `title`, `text`, `created: Date`, `updated: Date`. `Note.matches(_:)` holds the search rule (case-insensitive on title or text, blank query matches all) so it can be unit-tested.
 - **Storage:** `JustNotesApp` creates a `ModelContainer(for: Note.self)` and passes it with `.modelContainer(_:)`. Views read with `@Query` and write via `@Environment(\.modelContext)`.
 - **Sample data:** `SampleNotes.seedIfNeeded(context:defaults:)` runs in `JustNotesApp.init`. It inserts the 8 sample notes once, only when the `didSeedSampleNotes` `UserDefaults` flag is unset and the store is empty, then sets the flag, so deleted samples never come back. Previews use the in-memory `previewContainer`.
-- **Main page (`NotesListView`):** `NavigationStack` titled "Recent notes", `@Query` sorted by `updated` descending, `.searchable` using `Note.matches`, a **+** toolbar button (inserts a placeholder "New note" until phase 2), and an adaptive `LazyVGrid` (`GridItem(.adaptive(minimum: 150))`): 2 columns on iPhone, more on iPad. `ContentUnavailableView` for no notes and for no search results. Tapping a card pushes `NoteDetailView` via `navigationDestination(for: Note.self)`.
-- **Card (`NoteCard`):** bold title (2 lines max), text (6 lines max, hidden if empty), formatted `updated` date, rounded `secondarySystemBackground`.
+- **Main page (`NotesListView`):** `NavigationStack` titled "Recent notes", `@Query` sorted by `updated` descending, `.searchable` using `Note.matches`, a **+** toolbar button (inserts a placeholder "New note" until phase 2), and a Google Keep-style staggered grid (`MasonryLayout`, columns at least 150 pt wide, 12 pt spacing): 2 columns on iPhone, more on iPad. Each card goes into the shortest column, so cards of different heights pack without gaps. `ContentUnavailableView` for no notes and for no search results. Tapping a card pushes `NoteDetailView` via `navigationDestination(for: Note.self)`.
+- **Card (`NoteCard`):** the card's height follows its content, like Google Keep: the bold title is always shown in full, the text takes 1 to 7 lines (hidden if empty), then the formatted `updated` date, on a rounded `secondarySystemBackground`.
 - **Detail (`NoteDetailView`):** read-only title, updated date and selectable text.
+- **Platform differences:** kept to `#if os(macOS)` / `#if os(iOS)` blocks. `Color.cardBackground` (`Views/Color+Platform.swift`) is `secondarySystemBackground` on iOS and `controlBackgroundColor` on macOS. The inline navigation title is iOS-only. On macOS the window opens at 900 × 650. **+** has the shortcut `Cmd+N` (also works with an iPad keyboard). Don't use UIKit/AppKit types outside these blocks.
 
 ## File layout
 
 ```
-project.yml                  XcodeGen spec (app + test targets, iOS 17, iPhone + iPad)
+JustNotes.xcodeproj/         Xcode project (app target only for now)
+JustNotes.swiftpm/Package.swift  Swift Playgrounds app package (sources copied in, git-ignored)
+scripts/make-playgrounds.sh  copies JustNotes/ sources into the Playgrounds package
 JustNotes/
+  Assets.xcassets            asset catalog (accent color; app icon still to add)
   JustNotesApp.swift         app entry, model container, first-launch seeding
   Models/Note.swift          SwiftData model + search matching
   Data/SampleNotes.swift     sample notes, seeding, preview container
   Views/NotesListView.swift  main page (grid, search, + button, empty states)
   Views/NoteCard.swift       grid card
+  Views/MasonryLayout.swift  staggered (masonry) grid layout
+  Views/Color+Platform.swift colors that differ between iOS and macOS
   Views/NoteDetailView.swift read-only note view
-JustNotesTests/
+JustNotesTests/              not yet part of any Xcode target
   NoteSearchTests.swift      search matching
   SampleNotesTests.swift     seeding runs once, only on an empty store
 ```
@@ -69,18 +81,23 @@ JustNotesTests/
 ## Roadmap
 
 ### Phase 1: main page with sample notes (builds; not yet tested)
-- [x] Project spec (`project.yml`, XcodeGen); `.xcodeproj` generated on a Mac
+- [x] Xcode project created in Xcode's UI and committed
 - [x] `Note` model
 - [x] Sample notes, seeded once on first launch, plus preview container
-- [x] `NotesListView`: title, newest-first sort, search, adaptive grid, empty states (`ContentUnavailableView`)
-- [x] `NoteCard`
+- [x] `NotesListView`: title, newest-first sort, search, staggered grid, empty states (`ContentUnavailableView`)
+- [x] `NoteCard`: full title, text 1 to 7 lines
 - [x] Tap opens read-only `NoteDetailView`
 - [x] **+** button (placeholder until phase 2)
 - [x] Tests: search filter; seeding runs only on an empty store
 - [x] Build on a Mac (0 errors)
+- [ ] Add a JustNotesTests unit test target (Swift Testing, host app JustNotes) that includes the `JustNotesTests` folder
 - [ ] Run the tests
+- [ ] In Xcode, remove Apple Vision from the app's Supported Destinations (keep iPhone, iPad and Mac)
+- [ ] Set the macOS minimum deployment to 14.0 (currently 26.6 in the target settings)
+- [ ] Build and run on macOS (My Mac)
+- [ ] Set a real bundle identifier (currently `devplaceholder...`) before running on a device
 - [ ] Check on iPhone and iPad simulators, portrait and landscape; relaunch keeps notes and doesn't re-seed
-- [ ] App icon from `../justnotes-android/justnotes-big.png` (no asset catalog yet)
+- [ ] App icon from `../justnotes-android/justnotes-big.png` in `Assets.xcassets`
 
 ### Phase 2: create and edit
 - [ ] New note screen (title + text)
@@ -91,18 +108,26 @@ JustNotesTests/
 - [ ] iPad `NavigationSplitView` (grid or list + editor side by side)
 
 ### Later / ideas
-- [ ] True masonry (staggered) grid like Android, using a custom `Layout`
 - [ ] Notepads (note groups) if wanted
 
 ## Decisions
 
 - **SwiftData over a JSON file:** sorting, `@Query` and live UI updates come built in, and it scales to edit and delete.
-- **Regular grid first:** SwiftUI has no built-in staggered grid, so phase 1 uses `LazyVGrid` with top-aligned cards.
-- **XcodeGen instead of a committed hand-written `.xcodeproj`:** the project can be described as text from Windows and regenerated on a Mac. Keep `project.yml` in sync when adding targets or build settings.
+- **Custom `MasonryLayout` instead of `LazyVGrid`:** SwiftUI has no built-in staggered grid, and a regular grid leaves gaps under short cards. The layout isn't lazy, so it measures every card. That's fine for local notes, but use a lazy approach if note counts grow into the thousands.
+- **Xcode project made in Xcode's UI and committed:** XcodeGen needs Homebrew, which the school Macs don't have, so `project.yml` was removed. Change targets and build settings in Xcode on a Mac, not by hand-editing `project.xcproj`.
+- **Native macOS SwiftUI over Mac Catalyst:** the views are plain SwiftUI, so a few `#if os` blocks are enough, and the app looks like a real Mac app.
+- **Playgrounds package gets copies, not links:** SwiftPM can't point a target at a folder outside the package, and symlinks don't survive iCloud or Windows, so a script copies the sources in. The copies are git-ignored so there's only one real copy in git.
 - **Seeding flag in `UserDefaults`:** seeding checks both the flag and an empty store, so samples are added only on the very first launch.
 
 ## Changelog
 
+- **2026-11-19:** Added macOS support to the same app target: `Color.cardBackground` replaces the UIKit-only card color, the inline title is iOS-only, the Mac window opens at 900 × 650, and **+** has `Cmd+N`. Written on Windows: **not built for macOS yet**. The macOS deployment target still needs lowering to 14.0, and visionOS still needs removing, both in Xcode.
+
+- **2026-11-19:** Added a Swift Playgrounds package (`JustNotes.swiftpm`) and `scripts/make-playgrounds.sh` so the app can be built on an iPad. The script was tested on Windows, and the package builds and runs in Swift Playgrounds on the iPad. The first attempt failed on a stray `Color.mint` line that existed only in the iPad's copy, not in the repo.
+
+- **2026-11-19:** Cards now size to their content like Google Keep: the title is always shown in full and the text takes 1 to 7 lines. Replaced `LazyVGrid` with a new staggered `MasonryLayout`, so cards pack without gaps. Written on Windows: **not built or checked in the simulator yet**.
+
+- **2026-11-16:** Created `JustNotes.xcodeproj` in Xcode 27's UI (new `project.xcproj` format) and added `Assets.xcassets`; the app target builds. Removed `project.yml` and XcodeGen, and `.gitignore` now keeps the Xcode project in git and ignores `.DS_Store`. Not done: there is no test target yet, so tests haven't run, and the app target still lists macOS and visionOS.
 - **2026-10-21:** Generated `JustNotes.xcodeproj` with XcodeGen on a Mac; the project builds with 0 errors and no code changes needed. Tests and the simulator checks are still to be run. Added `*.xcodeproj` to `.gitignore`, since the project is generated from `project.yml`.
 - **2026-10-19:** Phase 1 code written: `Note` model, sample notes with one-time seeding, main page with grid, search and empty states, `NoteCard`, read-only `NoteDetailView`, placeholder **+** button, Swift Testing tests, and `project.yml`. Written on Windows: **not compiled, run or tested yet**. No app icon.
 - **2026-10-19:** Created CLAUDE.md with the project description and the phase 1 plan. No app code yet.
