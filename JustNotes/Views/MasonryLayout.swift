@@ -3,7 +3,7 @@ import SwiftUI
 /// Staggered grid like Google Keep: each item goes into the currently shortest column,
 /// so cards of different heights pack without gaps. Columns are at least `minColumnWidth` wide.
 struct MasonryLayout: Layout {
-    var minColumnWidth: CGFloat = 150
+    var minColumnWidth: CGFloat = 165
     var spacing: CGFloat = 12
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

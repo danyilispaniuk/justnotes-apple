@@ -37,22 +37,12 @@ The `JustNotes` folder is linked as a whole, so new files added under it are pic
 
 Tests: `Cmd+U` in Xcode, or `xcodebuild test -scheme JustNotes -destination 'platform=iOS Simulator,name=<simulator>'`. **There is no test target yet**, so tests can't run until one is added (see Roadmap).
 
-## Build on an iPad (Swift Playgrounds)
-
-`JustNotes.swiftpm` is a Swift Playgrounds app package. Only its `Package.swift` is in git; the Swift sources are copied in from `JustNotes/`:
-
-```bash
-bash scripts/make-playgrounds.sh
-```
-
-Then copy the whole `JustNotes.swiftpm` folder to iCloud Drive and open it on the iPad from the Files app. Run the script again after any code change. Playgrounds can't run the unit tests, and edits made on the iPad don't come back to the repo automatically: copy changed files back into `JustNotes/` by hand. `JustNotes/` is always the source of truth.
-
 ## Architecture
 
 - **Model:** `Note` is a SwiftData `@Model` with `id: UUID` (unique), `title`, `text`, `created: Date`, `updated: Date`. `Note.matches(_:)` holds the search rule (case-insensitive on title or text, blank query matches all) so it can be unit-tested.
 - **Storage:** `JustNotesApp` creates a `ModelContainer(for: Note.self)` and passes it with `.modelContainer(_:)`. Views read with `@Query` and write via `@Environment(\.modelContext)`.
 - **Sample data:** `SampleNotes.seedIfNeeded(context:defaults:)` runs in `JustNotesApp.init`. It inserts the 8 sample notes once, only when the `didSeedSampleNotes` `UserDefaults` flag is unset and the store is empty, then sets the flag, so deleted samples never come back. Previews use the in-memory `previewContainer`.
-- **Main page (`NotesListView`):** `NavigationStack` titled "Recent notes", `@Query` sorted by `updated` descending, `.searchable` using `Note.matches`, a **+** toolbar button (inserts a placeholder "New note" until phase 2), and a Google Keep-style staggered grid (`MasonryLayout`, columns at least 150 pt wide, 12 pt spacing): 2 columns on iPhone, more on iPad. Each card goes into the shortest column, so cards of different heights pack without gaps. `ContentUnavailableView` for no notes and for no search results. Tapping a card pushes `NoteDetailView` via `navigationDestination(for: Note.self)`.
+- **Main page (`NotesListView`):** `NavigationStack` titled "Recent notes", `@Query` sorted by `updated` descending, `.searchable` using `Note.matches`, a **+** toolbar button (inserts a placeholder "New note" until phase 2), and a Google Keep-style staggered grid (`MasonryLayout`, columns at least 165 pt wide, 12 pt spacing): 2 columns on iPhone in portrait, 4 in landscape and on the open iPhone Duo, more on iPad. Each card goes into the shortest column, so cards of different heights pack without gaps. `ContentUnavailableView` for no notes and for no search results. Tapping a card pushes `NoteDetailView` via `navigationDestination(for: Note.self)`.
 - **Card (`NoteCard`):** the card's height follows its content, like Google Keep: the bold title is always shown in full, the text takes 1 to 7 lines (hidden if empty), then the formatted `updated` date, on a rounded `secondarySystemBackground`.
 - **Detail (`NoteDetailView`):** read-only title, updated date and selectable text.
 - **Platform differences:** kept to `#if os(macOS)` / `#if os(iOS)` blocks. `Color.cardBackground` (`Views/Color+Platform.swift`) is `secondarySystemBackground` on iOS and `controlBackgroundColor` on macOS. The inline navigation title is iOS-only. On macOS the window opens at 900 × 650. **+** has the shortcut `Cmd+N` (also works with an iPad keyboard). Don't use UIKit/AppKit types outside these blocks.
@@ -61,8 +51,6 @@ Then copy the whole `JustNotes.swiftpm` folder to iCloud Drive and open it on th
 
 ```
 JustNotes.xcodeproj/         Xcode project (app target only for now)
-JustNotes.swiftpm/Package.swift  Swift Playgrounds app package (sources copied in, git-ignored)
-scripts/make-playgrounds.sh  copies JustNotes/ sources into the Playgrounds package
 JustNotes/
   Assets.xcassets            asset catalog (accent color; app icon still to add)
   JustNotesApp.swift         app entry, model container, first-launch seeding
@@ -80,7 +68,7 @@ JustNotesTests/              not yet part of any Xcode target
 
 ## Roadmap
 
-### Phase 1: main page with sample notes (builds; not yet tested)
+### Phase 1: main page with sample notes (builds; tests pass; checked on the iPhone simulator)
 - [x] Xcode project created in Xcode's UI and committed
 - [x] `Note` model
 - [x] Sample notes, seeded once on first launch, plus preview container
@@ -91,12 +79,15 @@ JustNotesTests/              not yet part of any Xcode target
 - [x] Tests: search filter; seeding runs only on an empty store
 - [x] Build on a Mac (0 errors)
 - [ ] Add a JustNotesTests unit test target (Swift Testing, host app JustNotes) that includes the `JustNotesTests` folder
-- [ ] Run the tests
+- [x] Run the tests (8 pass, run as a temporary Swift package on macOS because there's no test target yet)
 - [ ] In Xcode, remove Apple Vision from the app's Supported Destinations (keep iPhone, iPad and Mac)
 - [ ] Set the macOS minimum deployment to 14.0 (currently 26.6 in the target settings)
 - [ ] Build and run on macOS (My Mac)
 - [ ] Set a real bundle identifier (currently `devplaceholder...`) before running on a device
-- [ ] Check on iPhone and iPad simulators, portrait and landscape; relaunch keeps notes and doesn't re-seed
+- [x] Check on the iPhone simulator (iPhone 18 Pro, iOS 27.2), portrait and landscape; relaunch keeps notes and doesn't re-seed
+- [x] Check on an iPhone Duo simulator (iOS 27.2 build 24B91016s): closed, half-open and open
+- [ ] Check on an iPad simulator, portrait and landscape
+- [ ] Fix dates on iOS 26: on an iOS 26.0 simulator every card shows 1. 1. 2001 although the store holds the right dates. iOS 27.2 is fine. Matters because the deployment target is 17.6
 - [ ] App icon from `../justnotes-android/justnotes-big.png` in `Assets.xcassets`
 
 ### Phase 2: create and edit
@@ -116,14 +107,17 @@ JustNotesTests/              not yet part of any Xcode target
 - **Custom `MasonryLayout` instead of `LazyVGrid`:** SwiftUI has no built-in staggered grid, and a regular grid leaves gaps under short cards. The layout isn't lazy, so it measures every card. That's fine for local notes, but use a lazy approach if note counts grow into the thousands.
 - **Xcode project made in Xcode's UI and committed:** XcodeGen needs Homebrew, which the school Macs don't have, so `project.yml` was removed. Change targets and build settings in Xcode on a Mac, not by hand-editing `project.xcproj`.
 - **Native macOS SwiftUI over Mac Catalyst:** the views are plain SwiftUI, so a few `#if os` blocks are enough, and the app looks like a real Mac app.
-- **Playgrounds package gets copies, not links:** SwiftPM can't point a target at a folder outside the package, and symlinks don't survive iCloud or Windows, so a script copies the sources in. The copies are git-ignored so there's only one real copy in git.
+- **Minimum column width 165 pt:** picked so the open iPhone Duo (about 835 pt of grid width) gets 4 columns instead of 5, while every iPhone in portrait, the folded Duo included, keeps 2. Anything from about 158 to 170 pt gives the same result on iPhone; iPads get one column fewer than at 150 pt.
+- **Save right after every write:** call `modelContext.save()` after inserting or changing notes. SwiftData's autosave didn't run before the app was closed, so a new note was lost on relaunch.
 - **Seeding flag in `UserDefaults`:** seeding checks both the flag and an empty store, so samples are added only on the very first launch.
 
 ## Changelog
 
+- **2026-11-30:** Raised `MasonryLayout`'s minimum column width from 150 to 165 pt, so the open iPhone Duo shows 4 columns instead of 5. Checked on simulators: Duo open 4 columns, Duo closed 2, iPhone 18 Pro portrait 2 and landscape 4. Not checked: iPad, where the column count also drops by one in some sizes.
+- **2026-11-30:** Checked the app on an iPhone Duo simulator. It needs the separate iOS 27.2 runtime build 24B91016s, downloaded with `xcodebuild -downloadPlatform iOS`; the older 27.2 build can't create one. Closed, the outer screen shows 2 columns; half-open and open, the app fills the inner screen with 5 columns and no black bars. An open note stays open when the phone folds. No code changes needed.
+- **2026-11-30:** Built for the iPhone simulator with Xcode 27.2 (0 errors). Ran the 8 tests: all pass, but only in a temporary Swift package on macOS, since the Xcode project still has no test target. Checked the app on an iPhone 18 Pro simulator (iOS 27.2): masonry grid in portrait (2 columns) and landscape (4 columns), note detail, **+** and relaunch. Fixed **+**: the new note wasn't saved before the app closed, so it was lost on relaunch; it now calls `modelContext.save()`. Found a bug on iOS 26.0 where all dates show as 1. 1. 2001 (not fixed). Not checked: typing in search (the simulator doesn't accept typed text from here), iPad, macOS.
+- **2026-11-30:** Removed the Swift Playgrounds package (`JustNotes.swiftpm`) and its `.gitignore` entries: building on the iPad in Playgrounds didn't work well enough to keep. Xcode on a Mac is the only way to build. Nothing else changed.
 - **2026-11-19:** Added macOS support to the same app target: `Color.cardBackground` replaces the UIKit-only card color, the inline title is iOS-only, the Mac window opens at 900 × 650, and **+** has `Cmd+N`. Written on Windows: **not built for macOS yet**. The macOS deployment target still needs lowering to 14.0, and visionOS still needs removing, both in Xcode.
-
-- **2026-11-19:** Added a Swift Playgrounds package (`JustNotes.swiftpm`) and `scripts/make-playgrounds.sh` so the app can be built on an iPad. The script was tested on Windows, and the package builds and runs in Swift Playgrounds on the iPad. The first attempt failed on a stray `Color.mint` line that existed only in the iPad's copy, not in the repo.
 
 - **2026-11-19:** Cards now size to their content like Google Keep: the title is always shown in full and the text takes 1 to 7 lines. Replaced `LazyVGrid` with a new staggered `MasonryLayout`, so cards pack without gaps. Written on Windows: **not built or checked in the simulator yet**.
 

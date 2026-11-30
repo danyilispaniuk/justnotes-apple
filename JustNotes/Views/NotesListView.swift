@@ -41,7 +41,7 @@ struct NotesListView: View {
             ContentUnavailableView.search(text: searchText)
         } else {
             ScrollView {
-                MasonryLayout(minColumnWidth: 150, spacing: 12) {
+                MasonryLayout(minColumnWidth: 165, spacing: 12) {
                     ForEach(filteredNotes) { note in
                         NavigationLink(value: note) {
                             NoteCard(note: note)
@@ -59,6 +59,8 @@ struct NotesListView: View {
         withAnimation {
             modelContext.insert(Note(title: "New note", text: ""))
         }
+        // Save now: autosave may not run before the app is closed, and the note would be lost.
+        try? modelContext.save()
     }
 }
 

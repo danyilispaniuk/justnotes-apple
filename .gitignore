@@ -63,11 +63,3 @@ fastlane/test_output
 
 # macOS Finder metadata
 .DS_Store
-
-# Swift Playgrounds package: sources are copied in by scripts/make-playgrounds.sh
-JustNotes.swiftpm/*
-!JustNotes.swiftpm/Package.swift
-
-# Playgrounds package: sources are copied in by scripts/make-playgrounds.sh
-JustNotes.playgroundpackage/*
-make-playgrounds.sh
