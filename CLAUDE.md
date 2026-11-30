@@ -14,7 +14,7 @@ Keep it short and true to the code. Remove anything that is no longer accurate.
 
 ## Scope
 
-- Each note has a **title** and **text**, plus `created` / `updated` dates.
+- Each note has a **title** and **text**, plus `createdAt` / `updatedAt` dates.
 - Local storage only. No accounts, sync or backend.
 - The Android app's "Notepads" (note groups) are **out of scope** for now.
 - Android → iOS naming: `header` → `title`, `notes` → `text`.
@@ -39,11 +39,11 @@ Tests: `Cmd+U` in Xcode, or `xcodebuild test -scheme JustNotes -destination 'pla
 
 ## Architecture
 
-- **Model:** `Note` is a SwiftData `@Model` with `id: UUID` (unique), `title`, `text`, `created: Date`, `updated: Date`. `Note.matches(_:)` holds the search rule (case-insensitive on title or text, blank query matches all) so it can be unit-tested.
+- **Model:** `Note` is a SwiftData `@Model` with `id: UUID` (unique), `title`, `text`, `createdAt: Date`, `updatedAt: Date` (plain properties; renamed from `created` / `updated` with no migration, see Decisions). `Note.matches(_:)` holds the search rule (case-insensitive on title or text, blank query matches all) so it can be unit-tested.
 - **Storage:** `JustNotesApp` creates a `ModelContainer(for: Note.self)` and passes it with `.modelContainer(_:)`. Views read with `@Query` and write via `@Environment(\.modelContext)`.
 - **Sample data:** `SampleNotes.seedIfNeeded(context:defaults:)` runs in `JustNotesApp.init`. It inserts the 8 sample notes once, only when the `didSeedSampleNotes` `UserDefaults` flag is unset and the store is empty, then sets the flag, so deleted samples never come back. Previews use the in-memory `previewContainer`.
-- **Main page (`NotesListView`):** `NavigationStack` titled "Recent notes", `@Query` sorted by `updated` descending, `.searchable` using `Note.matches`, a **+** toolbar button (inserts a placeholder "New note" until phase 2), and a Google Keep-style staggered grid (`MasonryLayout`, columns at least 165 pt wide, 12 pt spacing): 2 columns on iPhone in portrait, 4 in landscape and on the open iPhone Duo, more on iPad. Each card goes into the shortest column, so cards of different heights pack without gaps. `ContentUnavailableView` for no notes and for no search results. Tapping a card pushes `NoteDetailView` via `navigationDestination(for: Note.self)`.
-- **Card (`NoteCard`):** the card's height follows its content, like Google Keep: the bold title is always shown in full, the text takes 1 to 7 lines (hidden if empty), then the formatted `updated` date, on a rounded `secondarySystemBackground`.
+- **Main page (`NotesListView`):** `NavigationStack` titled "Recent notes", `@Query` sorted by `updatedAt` descending, `.searchable` using `Note.matches`, a **+** toolbar button (inserts a placeholder "New note" until phase 2), and a Google Keep-style staggered grid (`MasonryLayout`, columns at least 165 pt wide, 12 pt spacing): 2 columns on iPhone in portrait, 4 in landscape and on the open iPhone Duo, more on iPad. Each card goes into the shortest column, so cards of different heights pack without gaps. `ContentUnavailableView` for no notes and for no search results. Tapping a card pushes `NoteDetailView` via `navigationDestination(for: Note.self)`.
+- **Card (`NoteCard`):** the card's height follows its content, like Google Keep: the bold title is always shown in full, the text takes 1 to 7 lines (hidden if empty), then the formatted `updatedAt` date, on a rounded `secondarySystemBackground`.
 - **Detail (`NoteDetailView`):** read-only title, updated date and selectable text.
 - **Platform differences:** kept to `#if os(macOS)` / `#if os(iOS)` blocks. `Color.cardBackground` (`Views/Color+Platform.swift`) is `secondarySystemBackground` on iOS and `controlBackgroundColor` on macOS. The inline navigation title is iOS-only. On macOS the window opens at 900 × 650. **+** has the shortcut `Cmd+N` (also works with an iPad keyboard). Don't use UIKit/AppKit types outside these blocks.
 
@@ -81,18 +81,20 @@ JustNotesTests/              not yet part of any Xcode target
 - [ ] Add a JustNotesTests unit test target (Swift Testing, host app JustNotes) that includes the `JustNotesTests` folder
 - [x] Run the tests (8 pass, run as a temporary Swift package on macOS because there's no test target yet)
 - [ ] In Xcode, remove Apple Vision from the app's Supported Destinations (keep iPhone, iPad and Mac)
-- [ ] Set the macOS minimum deployment to 14.0 (currently 26.6 in the target settings)
-- [ ] Build and run on macOS (My Mac)
+- [x] Set the macOS minimum deployment to 14.0
+- [x] Build for macOS (0 errors; built app's minimum is macOS 14.0)
+- [ ] Run on macOS (My Mac) and check the window, grid and `Cmd+N`
 - [ ] Set a real bundle identifier (currently `devplaceholder...`) before running on a device
 - [x] Check on the iPhone simulator (iPhone 18 Pro, iOS 27.2), portrait and landscape; relaunch keeps notes and doesn't re-seed
 - [x] Check on an iPhone Duo simulator (iOS 27.2 build 24B91016s): closed, half-open and open
 - [ ] Check on an iPad simulator, portrait and landscape
-- [ ] Fix dates on iOS 26: on an iOS 26.0 simulator every card shows 1. 1. 2001 although the store holds the right dates. iOS 27.2 is fine. Matters because the deployment target is 17.6
+- [x] Fix dates on iOS 26 (every card showed 1. 1. 2001): renamed `updated` to `updatedAt`
+- [ ] Check on iOS 17 and 18 (no simulators installed; iPhone 8 can't run iOS 17, use iPhone SE 2nd generation; the iOS 17 simulator is about a 7 GB download)
 - [ ] App icon from `../justnotes-android/justnotes-big.png` in `Assets.xcassets`
 
 ### Phase 2: create and edit
 - [ ] New note screen (title + text)
-- [ ] Edit note screen; save on back, editing bumps `updated` so the note moves to the top
+- [ ] Edit note screen; save on back, editing bumps `updatedAt` so the note moves to the top
 
 ### Phase 3: delete and iPad layout
 - [ ] Delete with confirmation, plus swipe / context-menu actions
@@ -108,11 +110,17 @@ JustNotesTests/              not yet part of any Xcode target
 - **Xcode project made in Xcode's UI and committed:** XcodeGen needs Homebrew, which the school Macs don't have, so `project.yml` was removed. Change targets and build settings in Xcode on a Mac, not by hand-editing `project.xcproj`.
 - **Native macOS SwiftUI over Mac Catalyst:** the views are plain SwiftUI, so a few `#if os` blocks are enough, and the app looks like a real Mac app.
 - **Minimum column width 165 pt:** picked so the open iPhone Duo (about 835 pt of grid width) gets 4 columns instead of 5, while every iPhone in portrait, the folded Duo included, keeps 2. Anything from about 158 to 170 pt gives the same result on iPhone; iPads get one column fewer than at 150 pt.
+- **Don't name model properties after `NSManagedObject` members:** SwiftData stores models with Core Data, and on iOS 26 and earlier a property called `updated` reads back Core Data's `isUpdated` flag (so the date was always 0). Avoid names like `updated`, `deleted`, `inserted`, `fault`, `description`, `hash` or `entity`. Dates end in `At` (`createdAt`, `updatedAt`).
+- **No migration for the `created` / `updated` rename:** the app hasn't shipped, so `createdAt` / `updatedAt` are plain properties without `@Attribute(originalName:)`. A store saved by an older build (with `ZCREATED` / `ZUPDATED`) can't be migrated and the app crashes on launch (`fatalError` in `JustNotesApp`, Core Data error 134110). Delete and reinstall the app on any simulator or device that ran an older build. Once the app ships, every model rename needs `originalName` or a `VersionedSchema` migration.
 - **Save right after every write:** call `modelContext.save()` after inserting or changing notes. SwiftData's autosave didn't run before the app was closed, so a new note was lost on relaunch.
 - **Seeding flag in `UserDefaults`:** seeding checks both the flag and an empty store, so samples are added only on the very first launch.
 
 ## Changelog
 
+- **2026-11-30:** Removed `@Attribute(originalName:)` from `createdAt` / `updatedAt`; they're plain `var`s now. Stores already on the new names work (iOS 26.0 iPhone 17 Pro, iOS 27.2 iPhone 18 Pro). A store still on `created` / `updated` (the iPhone Duo simulator) crashed on launch, so the app was deleted and reinstalled there; it now starts with the 8 sample notes and correct dates.
+- **2026-11-30:** Renamed `Note.created` to `createdAt` to match `updatedAt`, with `@Attribute(originalName: "created")`. Existing notes on the iOS 26.0 and iOS 27.2 simulators migrated with their dates intact (same note counts, no zero dates); the 8 tests pass.
+- **2026-11-30:** Set the app target's macOS minimum deployment from 26.6 to 14.0 (one value in `project.xcproj`, checked with `xcodebuild -showBuildSettings`). The macOS build has 0 errors and the built app's minimum is 14.0. Not done: running the Mac app, and testing on iOS 17 (skipped; needs a simulator download).
+- **2026-11-30:** Fixed the iOS 26 date bug. `Note.updated` clashed with Core Data's own `updated` (`isUpdated`) flag, so it always read back as 0 (1. 1. 2001), while `created` was fine. Renamed it to `updatedAt` (at first with `@Attribute(originalName: "updated")`, removed later the same day). Checked on iOS 26.0 (iPhone 17 Pro) and iOS 27.2 (iPhone 18 Pro) simulators with existing data; the 8 tests still pass. Not checked: iOS 17 and 18.
 - **2026-11-30:** Raised `MasonryLayout`'s minimum column width from 150 to 165 pt, so the open iPhone Duo shows 4 columns instead of 5. Checked on simulators: Duo open 4 columns, Duo closed 2, iPhone 18 Pro portrait 2 and landscape 4. Not checked: iPad, where the column count also drops by one in some sizes.
 - **2026-11-30:** Checked the app on an iPhone Duo simulator. It needs the separate iOS 27.2 runtime build 24B91016s, downloaded with `xcodebuild -downloadPlatform iOS`; the older 27.2 build can't create one. Closed, the outer screen shows 2 columns; half-open and open, the app fills the inner screen with 5 columns and no black bars. An open note stays open when the phone folds. No code changes needed.
 - **2026-11-30:** Built for the iPhone simulator with Xcode 27.2 (0 errors). Ran the 8 tests: all pass, but only in a temporary Swift package on macOS, since the Xcode project still has no test target. Checked the app on an iPhone 18 Pro simulator (iOS 27.2): masonry grid in portrait (2 columns) and landscape (4 columns), note detail, **+** and relaunch. Fixed **+**: the new note wasn't saved before the app closed, so it was lost on relaunch; it now calls `modelContext.save()`. Found a bug on iOS 26.0 where all dates show as 1. 1. 2001 (not fixed). Not checked: typing in search (the simulator doesn't accept typed text from here), iPad, macOS.

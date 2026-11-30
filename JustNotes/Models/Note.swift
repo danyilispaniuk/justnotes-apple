@@ -6,15 +6,15 @@ final class Note {
     @Attribute(.unique) var id: UUID
     var title: String
     var text: String
-    var created: Date
-    var updated: Date
+    var createdAt: Date
+    var updatedAt: Date
 
-    init(id: UUID = UUID(), title: String, text: String, created: Date = .now, updated: Date? = nil) {
+    init(id: UUID = UUID(), title: String, text: String, createdAt: Date = .now, updatedAt: Date? = nil) {
         self.id = id
         self.title = title
         self.text = text
-        self.created = created
-        self.updated = updated ?? created
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt ?? createdAt
     }
 }
 

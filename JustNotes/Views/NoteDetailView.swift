@@ -11,7 +11,7 @@ struct NoteDetailView: View {
                 Text(note.title)
                     .font(.largeTitle.bold())
 
-                Text("Updated \(note.updated.formatted(date: .abbreviated, time: .shortened))")
+                Text("Updated \(note.updatedAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

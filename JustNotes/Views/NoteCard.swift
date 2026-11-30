@@ -17,7 +17,7 @@ struct NoteCard: View {
                     .lineLimit(7)
             }
 
-            Text(note.updated.formatted(date: .abbreviated, time: .shortened))
+            Text(note.updatedAt.formatted(date: .abbreviated, time: .shortened))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.top, 2)

@@ -3,7 +3,7 @@ import SwiftData
 
 struct NotesListView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: \Note.updated, order: .reverse) private var notes: [Note]
+    @Query(sort: \Note.updatedAt, order: .reverse) private var notes: [Note]
     @State private var searchText = ""
 
     private var filteredNotes: [Note] {
