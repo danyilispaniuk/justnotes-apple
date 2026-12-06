@@ -20,6 +20,7 @@ struct NotesListView: View {
     @State private var isCreatingNote = false
     @State private var selection: EditorTarget?
     @State private var noteToDelete: Note?
+    @State private var isShowingExport = false
 
     private var filteredNotes: [Note] {
         notes.filter { $0.matches(searchText) }
@@ -89,6 +90,16 @@ struct NotesListView: View {
                     }
                     .keyboardShortcut("n")
                 }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button {
+                        isShowingExport = true
+                    } label: {
+                        Label("Export", systemImage: "square.and.arrow.up")
+                    }
+                }
+            }
+            .sheet(isPresented: $isShowingExport) {
+                ExportSettingsView()
             }
     }
 
@@ -161,10 +172,12 @@ struct NotesListView: View {
 
 #Preview {
     NotesListView()
+        .environment(AutoExport(defaults: UserDefaults(suiteName: "preview") ?? .standard))
         .modelContainer(previewContainer)
 }
 
 #Preview("Empty") {
     NotesListView()
+        .environment(AutoExport(defaults: UserDefaults(suiteName: "preview") ?? .standard))
         .modelContainer(for: Note.self, inMemory: true)
 }

@@ -4,6 +4,7 @@ import SwiftData
 @main
 struct JustNotesApp: App {
     let container: ModelContainer
+    @State private var autoExport = AutoExport()
 
     init() {
         do {
@@ -25,6 +26,15 @@ struct JustNotesApp: App {
     var body: some Scene {
         WindowGroup {
             NotesListView()
+                .environment(autoExport)
+                // Every create, edit and delete ends with a save, so exporting after each
+                // save keeps the Markdown files current. Also once at launch.
+                .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
+                    autoExport.export(from: container.mainContext)
+                }
+                .task {
+                    autoExport.export(from: container.mainContext)
+                }
         }
         .modelContainer(container)
         #if os(macOS)

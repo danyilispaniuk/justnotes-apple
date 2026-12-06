@@ -48,6 +48,7 @@ Tests: `Cmd+U` in Xcode, or `xcodebuild test -scheme JustNotes -destination 'pla
 - **Editor (`NoteEditorView`):** one screen for new and existing notes, like Google Keep: a multi-line title field, a text editor with a "Note" placeholder, and an "Edited …" footer for existing notes. There's no Save button. Changes are saved when leaving the screen (`onDisappear`) and when the app leaves the foreground (`scenePhase`). A new note opens with the title focused, and **Done** hides the keyboard. A saved note has a **Delete** (trash) toolbar button, also `Cmd+Delete`. After deleting, the editor dismisses itself on iPhone or calls `onDelete` (which clears the selection) in the split view.
 - **Delete:** always confirmed with the shared `deleteNoteConfirmation` dialog ("Delete this note?" / "This can't be undone.", `Views/DeleteNoteConfirmation.swift`), then `NoteEditing.delete`. From the grid, the note's editor is closed first and the delete runs on the next main-actor turn, so the editor never shows a deleted note.
 - **Save rules (`NoteEditing.save`, `Models/NoteEditing.swift`):** kept out of the view so they can be tested. An empty new note is discarded. A new note with content is inserted. An unchanged note isn't touched, so its `updatedAt` date stays. A changed note gets the new values and `updatedAt = now`, which moves it to the top. An existing note cleared completely (title and text blank) is deleted, like Keep. "Blank" means only whitespace. `save` ignores a note that's already deleted, so an editor closing on a deleted note can't bring it back. Every write ends with `modelContext.save()` (see Decisions).
+- **Auto export to Markdown (`Export/`):** the toolbar's **Export** button (`.secondaryAction`, in the overflow menu on iPhone) opens `ExportSettingsView`, where the user picks a folder once with `fileImporter` (any Files location: iCloud Drive, On My iPhone, a Mac folder). `AutoExport` (`@Observable`, passed with `.environment`) keeps the folder as a bookmark in `UserDefaults` (`exportFolderBookmark`; security-scoped on macOS) and exports after every `ModelContext.didSave` and once at launch. The export copies the notes into `ExportedNote` values on the main actor, then `MarkdownExport.writeToPickedFolder` writes them on a background task, one export after another, with file coordination. Files go into a `JustNotes` subfolder of the picked folder: one `.md` per note with front matter (`id`, `created`, `updated`), the title as `# heading`, then the text. The file name is the title (or the text's first line, or "Untitled"), with unsafe characters removed and at most 60 characters; same names get " 2", " 3" in creation order, ignoring case. A hidden `.justnotes-export.json` lists the files the app wrote, so files of deleted or renamed notes are removed and other files are never touched. Unchanged files aren't rewritten. Turning export off keeps the files.
 - **Platform differences:** kept to `#if os(macOS)` / `#if os(iOS)` blocks. `Color.cardBackground` (`Views/Color+Platform.swift`) is `secondarySystemBackground` on iOS and `controlBackgroundColor` on macOS. The inline navigation title is iOS-only. On macOS the window opens at 900 × 650. **+** has the shortcut `Cmd+N` (also works with an iPad keyboard). Don't use UIKit/AppKit types outside these blocks.
 
 ## File layout
@@ -67,7 +68,11 @@ JustNotes/
   Views/Color+Platform.swift colors that differ between iOS and macOS
   Views/NoteEditorView.swift new / edit note screen, with Delete
   Views/DeleteNoteConfirmation.swift  shared "Delete this note?" dialog
+  Views/ExportSettingsView.swift      pick / change / turn off the export folder, last export status
+  Export/MarkdownExport.swift  note → Markdown, file names, writing the folder (no SwiftUI, testable)
+  Export/AutoExport.swift      remembered folder (bookmark) and running exports in the background
 JustNotesTests/              not yet part of any Xcode target
+  MarkdownExportTests.swift  Markdown contents, file names, writing and cleaning the folder
   NoteSearchTests.swift      search matching
   SampleNotesTests.swift     seeding runs once, only on an empty store
   NoteEditingTests.swift     editor save and delete rules
@@ -142,6 +147,15 @@ Sync needs a paid Apple Developer account or a school (Developer University Prog
 - [ ] In Xcode, target **General → App Icons and Launch Screen**, set **App Icon** to `AppIcon` (the project has no `ASSETCATALOG_COMPILER_APPICON_NAME` yet), then build
 - [ ] Check it on the home screen (light, dark, tinted), in Settings and Spotlight, on iPad, and in the Mac Dock and Finder
 
+### Phase 6: auto export to Markdown (code written on branch `phase-6-markdown-export`, not yet built)
+- [x] Pick an export folder once (`fileImporter`), remembered as a bookmark
+- [x] Export every note as a `.md` file into `<folder>/JustNotes` after every save and at launch; remove files of deleted notes
+- [x] Settings sheet from the toolbar: folder, last export, Export Now, turn off
+- [x] Tests: Markdown contents, file names, writing and cleaning the folder (`MarkdownExportTests`)
+- [ ] On the Mac, in Xcode: target **Signing & Capabilities → App Sandbox → File Access → User Selected File**, change **Read Only** to **Read/Write** (now `ENABLE_USER_SELECTED_FILES = readonly`), or the Mac app can't write the files
+- [ ] Build, run the tests, and check on iPhone (iCloud Drive and On My iPhone folders), iPad and Mac: create, edit, rename, delete, relaunch, and moving or deleting the folder
+- [ ] Maybe later: import notes back from the `.md` files (the front matter `id` makes it possible)
+
 ### Later / ideas
 - [ ] Notepads (note groups) if wanted
 
@@ -161,9 +175,15 @@ Sync needs a paid Apple Developer account or a school (Developer University Prog
 - **iCloud prepared but off:** the free Apple account can't use iCloud, so phase 4 makes the model and store ready and keeps `CloudSync.isEnabled = false`. The store is set to `cloudKitDatabase: .none` while off, because SwiftData's default would start syncing by itself once an iCloud entitlement exists.
 - **No sample notes with sync:** each device would otherwise add its own 8 samples on first launch, and they'd all sync. Without sync, seeding works as before.
 - **App icon from the Android launcher icon, generated by script:** the off-white background matches Android. iOS images are full squares without alpha (the system rounds the corners); the dark variant has a transparent background so the system draws its dark one; the tinted variant is grayscale. macOS images include the rounded square, margin and shadow, because macOS doesn't mask icons. Change the icon by editing the scripts and regenerating, not by hand.
+- **Export to a folder the user picks:** works with a free Apple account (no iCloud entitlement needed) and the files can live outside the app, so they survive deleting it. The app's own iCloud Drive folder would need a paid account. iOS can't run timed exports in the background, so exports follow saves instead.
+- **Export into a `JustNotes` subfolder with a manifest:** the app only deletes files it wrote itself, so picking a folder that already has files is safe.
+- **Markdown with front matter:** readable in any editor (and in Obsidian), and the `id` and dates allow an import later.
+- **`nonisolated` export types:** the target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, so `MarkdownExport` and its value types are marked `nonisolated` to run off the main thread.
 - **Seeding flag in `UserDefaults`:** seeding checks both the flag and an empty store, so samples are added only on the very first launch.
 
 ## Changelog
+
+- **2026-12-06:** Phase 6 started on branch `phase-6-markdown-export` (from `phase-5-app-icon`): auto export of every note as a Markdown file into a folder the user picks, kept current after every save, with a settings sheet from the toolbar. New `Export/MarkdownExport.swift`, `Export/AutoExport.swift`, `Views/ExportSettingsView.swift` and 11 tests. Written on Windows: **not built, run or tested yet**, and the Mac app needs User Selected File set to Read/Write in Xcode.
 
 - **2026-12-06:** Phase 5 started on branch `phase-5-app-icon`: added `AppIcon.appiconset` (iOS/iPadOS light, dark, tinted; macOS 16–512 @1x/@2x) drawn from the Android adaptive launcher icon, plus the generator scripts in `Tools/AppIcon`. Made on Windows: **not built yet**, and **App Icon** still has to be set to `AppIcon` in Xcode.
 
