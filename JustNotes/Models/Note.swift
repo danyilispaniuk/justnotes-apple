@@ -3,11 +3,13 @@ import SwiftData
 
 @Model
 final class Note {
-    @Attribute(.unique) var id: UUID
-    var title: String
-    var text: String
-    var createdAt: Date
-    var updatedAt: Date
+    // Ready for iCloud (CloudKit) sync: every property has a default value and
+    // nothing is marked unique, because CloudKit supports neither.
+    var id: UUID = UUID()
+    var title: String = ""
+    var text: String = ""
+    var createdAt: Date = Date.now
+    var updatedAt: Date = Date.now
 
     init(id: UUID = UUID(), title: String, text: String, createdAt: Date = .now, updatedAt: Date? = nil) {
         self.id = id

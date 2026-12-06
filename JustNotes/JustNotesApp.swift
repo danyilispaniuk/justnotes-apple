@@ -7,11 +7,14 @@ struct JustNotesApp: App {
 
     init() {
         do {
-            container = try ModelContainer(for: Note.self)
+            container = try NotesContainer.make()
         } catch {
             fatalError("Failed to create model container: \(error)")
         }
 
+        // With sync on, each new device would add its own copy of the samples, and
+        // the user's real notes may still be on their way from iCloud. So no samples.
+        guard !CloudSync.isEnabled else { return }
         do {
             try SampleNotes.seedIfNeeded(context: container.mainContext)
         } catch {

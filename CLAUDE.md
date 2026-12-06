@@ -39,9 +39,9 @@ Tests: `Cmd+U` in Xcode, or `xcodebuild test -scheme JustNotes -destination 'pla
 
 ## Architecture
 
-- **Model:** `Note` is a SwiftData `@Model` with `id: UUID` (unique), `title`, `text`, `createdAt: Date`, `updatedAt: Date` (plain properties; renamed from `created` / `updated` with no migration, see Decisions). `Note.matches(_:)` holds the search rule (case-insensitive on title or text, blank query matches all) so it can be unit-tested.
-- **Storage:** `JustNotesApp` creates a `ModelContainer(for: Note.self)` and passes it with `.modelContainer(_:)`. Views read with `@Query` and write via `@Environment(\.modelContext)`.
-- **Sample data:** `SampleNotes.seedIfNeeded(context:defaults:)` runs in `JustNotesApp.init`. It inserts the 8 sample notes once, only when the `didSeedSampleNotes` `UserDefaults` flag is unset and the store is empty, then sets the flag, so deleted samples never come back. Previews use the in-memory `previewContainer`.
+- **Model:** `Note` is a SwiftData `@Model` with `id: UUID`, `title`, `text`, `createdAt: Date`, `updatedAt: Date`. It's ready for iCloud sync: every property has a default value and nothing is unique, since CloudKit supports neither (plain properties; renamed from `created` / `updated` with no migration, see Decisions). `Note.matches(_:)` holds the search rule (case-insensitive on title or text, blank query matches all) so it can be unit-tested.
+- **Storage:** `NotesContainer.make(syncEnabled:inMemory:)` (`Data/NotesContainer.swift`) is the one place the store is set up, for the app, `previewContainer` and the tests. With sync off it sets `cloudKitDatabase: .none`, so the store stays local even if an iCloud entitlement is added; with sync on it uses `.private(CloudSync.containerIdentifier)`. `JustNotesApp` passes the container with `.modelContainer(_:)`. Views read with `@Query` and write via `@Environment(\.modelContext)`.
+- **Sample data:** `SampleNotes.seedIfNeeded(context:defaults:)` runs in `JustNotesApp.init`. It inserts the 8 sample notes once, only when the `didSeedSampleNotes` `UserDefaults` flag is unset and the store is empty, then sets the flag, so deleted samples never come back. Seeding is skipped when `CloudSync.isEnabled` is true, so new devices don't each add their own copy of the samples. Previews use the in-memory `previewContainer`.
 - **Main page (`NotesListView`):** titled "Recent notes", `@Query` sorted by `updatedAt` descending, `.searchable` using `Note.matches`, a **+** toolbar button that pushes an empty `NoteEditorView` (`navigationDestination(isPresented:)`), and a Google Keep-style staggered grid (`MasonryLayout`, columns at least 165 pt wide, 12 pt spacing): 2 columns on iPhone in portrait, 4 in landscape and on the open iPhone Duo, more on iPad. Each card goes into the shortest column, so cards of different heights pack without gaps. `ContentUnavailableView` for no notes and for no search results. Long-press (iPhone, iPad) or right-click (Mac) on a card shows a **Delete** context menu.
 - **Two layouts:** in compact width (iPhone, iPad in narrow multitasking) a `NavigationStack`: tapping a card pushes `NoteEditorView` via `navigationDestination(for: Note.self)`, and **+** pushes an empty one. In regular width (iPad) and always on macOS a `NavigationSplitView`: the grid is the sidebar column (320–640 pt wide), the editor is the detail column, and the selected card gets an accent border. The detail column shows the `EditorTarget` in `selection` (`.note(Note)` or `.new(UUID)`), with `.id(selection)` so switching notes makes a fresh editor (the old one saves as it disappears). With nothing selected it shows "No note selected". Changing the iPad window between widths switches layouts and drops the current selection.
 - **Card (`NoteCard`):** the card's height follows its content, like Google Keep: the bold title is always shown in full, the text takes 1 to 7 lines, then the formatted `updatedAt` date, on a rounded `Color.cardBackground`. An empty title or empty text is hidden.
@@ -60,6 +60,7 @@ JustNotes/
   Models/Note.swift          SwiftData model + search matching
   Models/NoteEditing.swift   save rules for the editor (create, update, discard, delete)
   Data/SampleNotes.swift     sample notes, seeding, preview container
+  Data/NotesContainer.swift  store setup and the iCloud sync switch (`CloudSync.isEnabled`, off)
   Views/NotesListView.swift  main page (grid, search, + button, empty states, stack / split layouts)
   Views/NoteCard.swift       grid card
   Views/MasonryLayout.swift  staggered (masonry) grid layout
@@ -70,6 +71,7 @@ JustNotesTests/              not yet part of any Xcode target
   NoteSearchTests.swift      search matching
   SampleNotesTests.swift     seeding runs once, only on an empty store
   NoteEditingTests.swift     editor save and delete rules
+  NotesContainerTests.swift  local store works; duplicate ids allowed
 ```
 
 ## Roadmap
@@ -112,15 +114,24 @@ JustNotesTests/              not yet part of any Xcode target
 - [ ] Check which layout the open iPhone Duo gets (regular width would mean the split view)
 - No swipe-to-delete: swipe actions only work in a `List`, and the grid is a custom layout. The context menu replaces it.
 
-### Phase 4: iCloud sync
-- [ ] Sync notes between the user's iPhone, iPad and Mac through iCloud, using SwiftData's built-in CloudKit support (private database, no own backend)
-- [ ] Make `Note` CloudKit-compatible: remove `@Attribute(.unique)` from `id` (CloudKit doesn't support unique constraints) and give every property a default value
-- [ ] Add the iCloud (CloudKit) and Background Modes → Remote notifications capabilities in Xcode, with a CloudKit container such as `iCloud.com.danyilispaniuk.justnotes`
-- [ ] Keep working offline and without an iCloud account: notes stay local and sync when possible
-- [ ] Decide how sample-note seeding behaves with sync, so samples aren't added again on each new device
-- [ ] Test on two devices signed in to the same iCloud account
-- Needs a paid Apple Developer account (CloudKit isn't available with a free account), a real bundle identifier, and Xcode on a Mac.
-- CloudKit needs every property to have a default value. Adding them to `Note` is a model change, so this is the point to add a `VersionedSchema` migration if the app has shipped by then (see Decisions).
+### Phase 4: iCloud sync (prepared on branch `phase-4-icloud-ready`, switched off)
+Sync needs a paid Apple Developer account or a school (Developer University Program) team: free accounts can't use iCloud. So the code is ready but off, and the app stays local until then.
+- [x] Make `Note` CloudKit-compatible: no `@Attribute(.unique)` on `id`, a default value for every property
+- [x] One store setup (`NotesContainer`) with a switch, `CloudSync.isEnabled` (now `false`), and an explicit local store while it's off
+- [x] Sample notes: not added when sync is on
+- [x] Tests: the local store works; duplicate ids are allowed (`NotesContainerTests`)
+- [ ] Build on a Mac and run the tests. Removing the unique constraint and adding defaults changes the model: if an older build's store fails to open, delete and reinstall the app (see Decisions)
+
+**To turn sync on** (once a paid or school team is available, on a Mac):
+1. In Xcode, select that team under Signing & Capabilities and set a real bundle identifier, such as `com.danyilispaniuk.justnotes`.
+2. Add the **iCloud** capability, tick **CloudKit**, and add the container `iCloud.com.danyilispaniuk.justnotes` (it must match `CloudSync.containerIdentifier`).
+3. Add **Background Modes** and tick **Remote notifications**, so changes from other devices arrive while the app runs.
+4. Set `CloudSync.isEnabled = true` in `Data/NotesContainer.swift`.
+5. Test on two devices signed in to the same iCloud account: create, edit and delete on one, check the other; also offline and signed out of iCloud.
+6. Before any public release, deploy the CloudKit schema from Development to Production in the CloudKit Console.
+- [ ] Turn sync on (steps above)
+- [ ] Check sync between iPhone, iPad and Mac
+- [ ] Consider merging duplicate notes (same `id`) that sync could create
 
 ### Phase 5: app icon
 - [ ] Make the icon from the Android app's artwork (`../justnotes-android/justnotes-big.svg` / `justnotes-big.png`)
@@ -143,9 +154,13 @@ JustNotesTests/              not yet part of any Xcode target
 - **Keep-style editor without a Save button:** matches Google Keep (and the Android app's save-on-back). The editor edits local `@State` copies and saves through `NoteEditing.save`, so an empty new note never reaches the store.
 - **Size class decides the layout, not the device:** `horizontalSizeClass == .regular` picks the split view, so an iPad in narrow multitasking gets the iPhone layout. macOS has no size classes and always uses the split view.
 - **The grid stays a grid in the split view:** the sidebar is wide enough for 2 masonry columns, so iPad keeps the Keep look instead of switching to a `List`.
+- **iCloud prepared but off:** the free Apple account can't use iCloud, so phase 4 makes the model and store ready and keeps `CloudSync.isEnabled = false`. The store is set to `cloudKitDatabase: .none` while off, because SwiftData's default would start syncing by itself once an iCloud entitlement exists.
+- **No sample notes with sync:** each device would otherwise add its own 8 samples on first launch, and they'd all sync. Without sync, seeding works as before.
 - **Seeding flag in `UserDefaults`:** seeding checks both the flag and an empty store, so samples are added only on the very first launch.
 
 ## Changelog
+
+- **2026-12-06:** Phase 4 prepared on branch `phase-4-icloud-ready`, with sync **off**: `Note` is CloudKit-compatible (defaults on every property, `id` no longer unique), the new `NotesContainer` sets up the store for app, previews and tests with a `CloudSync.isEnabled` switch, and sample notes are skipped when sync is on. Two new tests. Steps to turn sync on are in Roadmap. Written on Windows: **not built or tested yet**.
 
 - **2026-12-06:** Phase 3 started on branch `phase-3-delete-split-view`: delete with confirmation from the card context menu and from a trash button in the editor (`Cmd+Delete`), and a `NavigationSplitView` on iPad and Mac with the grid next to the editor. `NoteEditing` gained `delete`, and `save` now ignores deleted notes. Two new tests. Written on Windows: **not built, run or tested yet**.
 

@@ -55,10 +55,7 @@ enum SampleNotes {
 @MainActor
 let previewContainer: ModelContainer = {
     do {
-        let container = try ModelContainer(
-            for: Note.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try NotesContainer.make(syncEnabled: false, inMemory: true)
         SampleNotes.make().forEach(container.mainContext.insert)
         return container
     } catch {

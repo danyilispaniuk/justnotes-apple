@@ -9,10 +9,7 @@ struct SampleNotesTests {
     let defaults: UserDefaults
 
     init() throws {
-        container = try ModelContainer(
-            for: Note.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        container = try NotesContainer.make(syncEnabled: false, inMemory: true)
         let suiteName = "SampleNotesTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)

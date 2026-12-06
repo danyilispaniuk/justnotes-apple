@@ -10,10 +10,7 @@ struct NoteEditingTests {
     let earlier = Date(timeIntervalSince1970: 1_700_000_000)
 
     init() throws {
-        container = try ModelContainer(
-            for: Note.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        container = try NotesContainer.make(syncEnabled: false, inMemory: true)
     }
 
     private var context: ModelContext { container.mainContext }
