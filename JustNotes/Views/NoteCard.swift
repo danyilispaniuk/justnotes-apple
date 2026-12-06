@@ -7,9 +7,12 @@ struct NoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Title is always shown in full; text grows from 1 to 7 lines, like Google Keep.
-            Text(note.title)
-                .font(.headline)
-                .fixedSize(horizontal: false, vertical: true)
+            // Either one may be empty, but never both (the editor removes empty notes).
+            if !note.title.isEmpty {
+                Text(note.title)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if !note.text.isEmpty {
                 Text(note.text)

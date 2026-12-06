@@ -2,9 +2,9 @@ import SwiftUI
 import SwiftData
 
 struct NotesListView: View {
-    @Environment(\.modelContext) private var modelContext
     @Query(sort: \Note.updatedAt, order: .reverse) private var notes: [Note]
     @State private var searchText = ""
+    @State private var isCreatingNote = false
 
     private var filteredNotes: [Note] {
         notes.filter { $0.matches(searchText) }
@@ -15,12 +15,17 @@ struct NotesListView: View {
             content
                 .navigationTitle("Recent notes")
                 .navigationDestination(for: Note.self) { note in
-                    NoteDetailView(note: note)
+                    NoteEditorView(note: note)
+                }
+                .navigationDestination(isPresented: $isCreatingNote) {
+                    NoteEditorView(note: nil)
                 }
                 .searchable(text: $searchText, prompt: "Search")
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        Button(action: addNote) {
+                        Button {
+                            isCreatingNote = true
+                        } label: {
                             Label("New note", systemImage: "plus")
                         }
                         .keyboardShortcut("n")
@@ -52,15 +57,6 @@ struct NotesListView: View {
                 .padding()
             }
         }
-    }
-
-    // Placeholder until the note editor is added in phase 2.
-    private func addNote() {
-        withAnimation {
-            modelContext.insert(Note(title: "New note", text: ""))
-        }
-        // Save now: autosave may not run before the app is closed, and the note would be lost.
-        try? modelContext.save()
     }
 }
 
