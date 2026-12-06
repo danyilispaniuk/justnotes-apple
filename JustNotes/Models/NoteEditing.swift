@@ -11,7 +11,7 @@ enum NoteSaveResult: Equatable {
     case deleted
 }
 
-/// Saving rules for the note editor, kept out of the view so they can be unit-tested.
+/// Saving and deleting rules for notes, kept out of the views so they can be unit-tested.
 @MainActor
 enum NoteEditing {
     @discardableResult
@@ -22,6 +22,12 @@ enum NoteEditing {
         in context: ModelContext,
         now: Date = .now
     ) -> NoteSaveResult {
+        // The note was deleted elsewhere (for example from the grid's context menu)
+        // while the editor was still open: don't touch it or bring it back.
+        if let note, note.isDeleted || note.modelContext == nil {
+            return .unchanged
+        }
+
         let isEmpty = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
@@ -45,11 +51,21 @@ enum NoteEditing {
             result = .updated(note)
         }
 
+        commit(context)
+        return result
+    }
+
+    static func delete(_ note: Note, in context: ModelContext) {
+        context.delete(note)
+        commit(context)
+    }
+
+    // Save right after every write: autosave may not run before the app is closed.
+    private static func commit(_ context: ModelContext) {
         do {
             try context.save()
         } catch {
-            print("Failed to save note: \(error)")
+            print("Failed to save notes: \(error)")
         }
-        return result
     }
 }

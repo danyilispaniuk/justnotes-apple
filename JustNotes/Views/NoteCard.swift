@@ -3,6 +3,8 @@ import SwiftData
 
 struct NoteCard: View {
     let note: Note
+    /// Highlighted while the note is open in the split view's editor.
+    var isSelected = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -28,6 +30,12 @@ struct NoteCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 12))
     }
 }

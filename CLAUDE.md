@@ -42,10 +42,12 @@ Tests: `Cmd+U` in Xcode, or `xcodebuild test -scheme JustNotes -destination 'pla
 - **Model:** `Note` is a SwiftData `@Model` with `id: UUID` (unique), `title`, `text`, `createdAt: Date`, `updatedAt: Date` (plain properties; renamed from `created` / `updated` with no migration, see Decisions). `Note.matches(_:)` holds the search rule (case-insensitive on title or text, blank query matches all) so it can be unit-tested.
 - **Storage:** `JustNotesApp` creates a `ModelContainer(for: Note.self)` and passes it with `.modelContainer(_:)`. Views read with `@Query` and write via `@Environment(\.modelContext)`.
 - **Sample data:** `SampleNotes.seedIfNeeded(context:defaults:)` runs in `JustNotesApp.init`. It inserts the 8 sample notes once, only when the `didSeedSampleNotes` `UserDefaults` flag is unset and the store is empty, then sets the flag, so deleted samples never come back. Previews use the in-memory `previewContainer`.
-- **Main page (`NotesListView`):** `NavigationStack` titled "Recent notes", `@Query` sorted by `updatedAt` descending, `.searchable` using `Note.matches`, a **+** toolbar button that pushes an empty `NoteEditorView` (`navigationDestination(isPresented:)`), and a Google Keep-style staggered grid (`MasonryLayout`, columns at least 165 pt wide, 12 pt spacing): 2 columns on iPhone in portrait, 4 in landscape and on the open iPhone Duo, more on iPad. Each card goes into the shortest column, so cards of different heights pack without gaps. `ContentUnavailableView` for no notes and for no search results. Tapping a card pushes `NoteEditorView` for that note via `navigationDestination(for: Note.self)`.
+- **Main page (`NotesListView`):** titled "Recent notes", `@Query` sorted by `updatedAt` descending, `.searchable` using `Note.matches`, a **+** toolbar button that pushes an empty `NoteEditorView` (`navigationDestination(isPresented:)`), and a Google Keep-style staggered grid (`MasonryLayout`, columns at least 165 pt wide, 12 pt spacing): 2 columns on iPhone in portrait, 4 in landscape and on the open iPhone Duo, more on iPad. Each card goes into the shortest column, so cards of different heights pack without gaps. `ContentUnavailableView` for no notes and for no search results. Long-press (iPhone, iPad) or right-click (Mac) on a card shows a **Delete** context menu.
+- **Two layouts:** in compact width (iPhone, iPad in narrow multitasking) a `NavigationStack`: tapping a card pushes `NoteEditorView` via `navigationDestination(for: Note.self)`, and **+** pushes an empty one. In regular width (iPad) and always on macOS a `NavigationSplitView`: the grid is the sidebar column (320–640 pt wide), the editor is the detail column, and the selected card gets an accent border. The detail column shows the `EditorTarget` in `selection` (`.note(Note)` or `.new(UUID)`), with `.id(selection)` so switching notes makes a fresh editor (the old one saves as it disappears). With nothing selected it shows "No note selected". Changing the iPad window between widths switches layouts and drops the current selection.
 - **Card (`NoteCard`):** the card's height follows its content, like Google Keep: the bold title is always shown in full, the text takes 1 to 7 lines, then the formatted `updatedAt` date, on a rounded `Color.cardBackground`. An empty title or empty text is hidden.
-- **Editor (`NoteEditorView`):** one screen for new and existing notes, like Google Keep: a multi-line title field, a text editor with a "Note" placeholder, and an "Edited …" footer for existing notes. There's no Save button. Changes are saved when leaving the screen (`onDisappear`) and when the app leaves the foreground (`scenePhase`). A new note opens with the title focused, and **Done** hides the keyboard.
-- **Save rules (`NoteEditing.save`, `Models/NoteEditing.swift`):** kept out of the view so they can be tested. An empty new note is discarded. A new note with content is inserted. An unchanged note isn't touched, so its `updatedAt` date stays. A changed note gets the new values and `updatedAt = now`, which moves it to the top. An existing note cleared completely (title and text blank) is deleted, like Keep. "Blank" means only whitespace. Every write ends with `modelContext.save()` (see Decisions).
+- **Editor (`NoteEditorView`):** one screen for new and existing notes, like Google Keep: a multi-line title field, a text editor with a "Note" placeholder, and an "Edited …" footer for existing notes. There's no Save button. Changes are saved when leaving the screen (`onDisappear`) and when the app leaves the foreground (`scenePhase`). A new note opens with the title focused, and **Done** hides the keyboard. A saved note has a **Delete** (trash) toolbar button, also `Cmd+Delete`. After deleting, the editor dismisses itself on iPhone or calls `onDelete` (which clears the selection) in the split view.
+- **Delete:** always confirmed with the shared `deleteNoteConfirmation` dialog ("Delete this note?" / "This can't be undone.", `Views/DeleteNoteConfirmation.swift`), then `NoteEditing.delete`. From the grid, the note's editor is closed first and the delete runs on the next main-actor turn, so the editor never shows a deleted note.
+- **Save rules (`NoteEditing.save`, `Models/NoteEditing.swift`):** kept out of the view so they can be tested. An empty new note is discarded. A new note with content is inserted. An unchanged note isn't touched, so its `updatedAt` date stays. A changed note gets the new values and `updatedAt = now`, which moves it to the top. An existing note cleared completely (title and text blank) is deleted, like Keep. "Blank" means only whitespace. `save` ignores a note that's already deleted, so an editor closing on a deleted note can't bring it back. Every write ends with `modelContext.save()` (see Decisions).
 - **Platform differences:** kept to `#if os(macOS)` / `#if os(iOS)` blocks. `Color.cardBackground` (`Views/Color+Platform.swift`) is `secondarySystemBackground` on iOS and `controlBackgroundColor` on macOS. The inline navigation title is iOS-only. On macOS the window opens at 900 × 650. **+** has the shortcut `Cmd+N` (also works with an iPad keyboard). Don't use UIKit/AppKit types outside these blocks.
 
 ## File layout
@@ -58,15 +60,16 @@ JustNotes/
   Models/Note.swift          SwiftData model + search matching
   Models/NoteEditing.swift   save rules for the editor (create, update, discard, delete)
   Data/SampleNotes.swift     sample notes, seeding, preview container
-  Views/NotesListView.swift  main page (grid, search, + button, empty states)
+  Views/NotesListView.swift  main page (grid, search, + button, empty states, stack / split layouts)
   Views/NoteCard.swift       grid card
   Views/MasonryLayout.swift  staggered (masonry) grid layout
   Views/Color+Platform.swift colors that differ between iOS and macOS
-  Views/NoteEditorView.swift new / edit note screen
+  Views/NoteEditorView.swift new / edit note screen, with Delete
+  Views/DeleteNoteConfirmation.swift  shared "Delete this note?" dialog
 JustNotesTests/              not yet part of any Xcode target
   NoteSearchTests.swift      search matching
   SampleNotesTests.swift     seeding runs once, only on an empty store
-  NoteEditingTests.swift     editor save rules
+  NoteEditingTests.swift     editor save and delete rules
 ```
 
 ## Roadmap
@@ -101,9 +104,13 @@ JustNotesTests/              not yet part of any Xcode target
 - [x] Tests for the save rules (`NoteEditingTests`)
 - [ ] Build on a Mac, run the tests, and check create / edit / clear on iPhone, iPad and Mac
 
-### Phase 3: delete and iPad layout
-- [ ] Delete with confirmation, plus swipe / context-menu actions
-- [ ] iPad `NavigationSplitView` (grid or list + editor side by side)
+### Phase 3: delete and iPad layout (code written on branch `phase-3-delete-split-view`, not yet built)
+- [x] Delete with confirmation: card context menu (long-press / right-click) and a trash button in the editor (`Cmd+Delete`)
+- [x] Split view on iPad (regular width) and Mac: grid on the left, editor on the right, selected card highlighted
+- [x] Tests: delete removes the note; saving a deleted note does nothing
+- [ ] Build on a Mac, run the tests, and check delete and the split view on iPhone, iPad (portrait, landscape, Split View multitasking), iPhone Duo and Mac
+- [ ] Check which layout the open iPhone Duo gets (regular width would mean the split view)
+- No swipe-to-delete: swipe actions only work in a `List`, and the grid is a custom layout. The context menu replaces it.
 
 ### Phase 4: iCloud sync
 - [ ] Sync notes between the user's iPhone, iPad and Mac through iCloud, using SwiftData's built-in CloudKit support (private database, no own backend)
@@ -134,9 +141,13 @@ JustNotesTests/              not yet part of any Xcode target
 - **No migration for the `created` / `updated` rename:** the app hasn't shipped, so `createdAt` / `updatedAt` are plain properties without `@Attribute(originalName:)`. A store saved by an older build (with `ZCREATED` / `ZUPDATED`) can't be migrated and the app crashes on launch (`fatalError` in `JustNotesApp`, Core Data error 134110). Delete and reinstall the app on any simulator or device that ran an older build. Once the app ships, every model rename needs `originalName` or a `VersionedSchema` migration.
 - **Save right after every write:** call `modelContext.save()` after inserting or changing notes. SwiftData's autosave didn't run before the app was closed, so a new note was lost on relaunch.
 - **Keep-style editor without a Save button:** matches Google Keep (and the Android app's save-on-back). The editor edits local `@State` copies and saves through `NoteEditing.save`, so an empty new note never reaches the store.
+- **Size class decides the layout, not the device:** `horizontalSizeClass == .regular` picks the split view, so an iPad in narrow multitasking gets the iPhone layout. macOS has no size classes and always uses the split view.
+- **The grid stays a grid in the split view:** the sidebar is wide enough for 2 masonry columns, so iPad keeps the Keep look instead of switching to a `List`.
 - **Seeding flag in `UserDefaults`:** seeding checks both the flag and an empty store, so samples are added only on the very first launch.
 
 ## Changelog
+
+- **2026-12-06:** Phase 3 started on branch `phase-3-delete-split-view`: delete with confirmation from the card context menu and from a trash button in the editor (`Cmd+Delete`), and a `NavigationSplitView` on iPad and Mac with the grid next to the editor. `NoteEditing` gained `delete`, and `save` now ignores deleted notes. Two new tests. Written on Windows: **not built, run or tested yet**.
 
 - **2026-12-06:** Rebuilt `phase-2-create-edit` on top of the two Mac commits from 2026-11-30 (brought in from a ZIP of the Mac's repo). Phase 2 now uses `createdAt` / `updatedAt`, so it keeps the iOS 26 date fix. Dropped the phase 2 notes about the Swift Playgrounds package, which the Mac commits removed. Still **not built, run or tested** with phase 2.
 - **2026-11-30:** Removed `@Attribute(originalName:)` from `createdAt` / `updatedAt`; they're plain `var`s now. Stores already on the new names work (iOS 26.0 iPhone 17 Pro, iOS 27.2 iPhone 18 Pro). A store still on `created` / `updated` (the iPhone Duo simulator) crashed on launch, so the app was deleted and reinstalled there; it now starts with the 8 sample notes and correct dates.

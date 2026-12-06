@@ -76,4 +76,24 @@ struct NoteEditingTests {
         #expect(result == .deleted)
         #expect(try noteCount() == 0)
     }
+
+    @Test func deleteRemovesNote() throws {
+        let note = try insertNote()
+        context.insert(Note(title: "Other", text: ""))
+
+        NoteEditing.delete(note, in: context)
+
+        #expect(try noteCount() == 1)
+    }
+
+    @Test func savingDeletedNoteDoesNothing() throws {
+        let note = try insertNote()
+        NoteEditing.delete(note, in: context)
+
+        // An editor that was still open on the deleted note saves when it closes.
+        let result = NoteEditing.save(title: "Shopping", text: "Milk and eggs", to: note, in: context, now: now)
+
+        #expect(result == .unchanged)
+        #expect(try noteCount() == 0)
+    }
 }

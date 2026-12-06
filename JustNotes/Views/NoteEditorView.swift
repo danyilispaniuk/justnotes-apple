@@ -8,15 +8,21 @@ struct NoteEditorView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
     @State private var note: Note?
     @State private var title: String
     @State private var text: String
+    @State private var noteToDelete: Note?
     @FocusState private var focusedField: Field?
 
-    init(note: Note?) {
+    /// Called after the note is deleted. When nil (the iPhone stack), the editor dismisses itself.
+    private let onDelete: (() -> Void)?
+
+    init(note: Note?, onDelete: (() -> Void)? = nil) {
         _note = State(initialValue: note)
         _title = State(initialValue: note?.title ?? "")
         _text = State(initialValue: note?.text ?? "")
+        self.onDelete = onDelete
     }
 
     var body: some View {
@@ -52,12 +58,23 @@ struct NoteEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            if let note {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(role: .destructive) {
+                        noteToDelete = note
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                    .keyboardShortcut(.delete, modifiers: .command)
+                }
+            }
             if focusedField != nil {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { focusedField = nil }
                 }
             }
         }
+        .deleteNoteConfirmation(for: $noteToDelete, perform: delete)
         .onAppear {
             if note == nil { focusedField = .title }
         }
@@ -75,6 +92,19 @@ struct NoteEditorView: View {
             note = nil
         case .unchanged, .discarded:
             break
+        }
+    }
+
+    private func delete(_ deleted: Note) {
+        // Forget the note and its text first, so the save on disappear finds nothing to keep.
+        note = nil
+        title = ""
+        text = ""
+        NoteEditing.delete(deleted, in: modelContext)
+        if let onDelete {
+            onDelete()
+        } else {
+            dismiss()
         }
     }
 }
