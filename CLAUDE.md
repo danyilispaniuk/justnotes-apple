@@ -49,6 +49,7 @@ Tests: `Cmd+U` in Xcode, or `xcodebuild test -scheme JustNotes -destination 'pla
 - **Delete:** always confirmed with the shared `deleteNoteConfirmation` dialog ("Delete this note?" / "This can't be undone.", `Views/DeleteNoteConfirmation.swift`), then `NoteEditing.delete`. From the grid, the note's editor is closed first and the delete runs on the next main-actor turn, so the editor never shows a deleted note.
 - **Save rules (`NoteEditing.save`, `Models/NoteEditing.swift`):** kept out of the view so they can be tested. An empty new note is discarded. A new note with content is inserted. An unchanged note isn't touched, so its `updatedAt` date stays. A changed note gets the new values and `updatedAt = now`, which moves it to the top. An existing note cleared completely (title and text blank) is deleted, like Keep. "Blank" means only whitespace. `save` ignores a note that's already deleted, so an editor closing on a deleted note can't bring it back. Every write ends with `modelContext.save()` (see Decisions).
 - **Auto export to Markdown (`Export/`):** the toolbar's **Export** button (`.secondaryAction`, in the overflow menu on iPhone) opens `ExportSettingsView`, where the user picks a folder once with `fileImporter` (any Files location: iCloud Drive, On My iPhone, a Mac folder). `AutoExport` (`@Observable`, passed with `.environment`) keeps the folder as a bookmark in `UserDefaults` (`exportFolderBookmark`; security-scoped on macOS) and exports after every `ModelContext.didSave` and once at launch. The export copies the notes into `ExportedNote` values on the main actor, then `MarkdownExport.writeToPickedFolder` writes them on a background task, one export after another, with file coordination. Files go into a `JustNotes` subfolder of the picked folder: one `.md` per note with front matter (`id`, `created`, `updated`), the title as `# heading`, then the text. The file name is the title (or the text's first line, or "Untitled"), with unsafe characters removed and at most 60 characters; same names get " 2", " 3" in creation order, ignoring case. A hidden `.justnotes-export.json` lists the files the app wrote, so files of deleted or renamed notes are removed and other files are never touched. Unchanged files aren't rewritten. Turning export off keeps the files.
+- **Summaries with Apple Intelligence (`Summary/`):** the editor's **Summarize** button (sparkles, `Cmd+Shift+S`) opens `SummarySheet`, which summarizes the current title and text right away and offers **Copy**, **Insert at Top** (adds the summary and a blank line above the text; saved like any edit) and **Try Again**. Closing the sheet cancels the request. `NoteSummarizer` uses the Foundation Models framework (on-device model, iOS / macOS / visionOS 26+), behind `#if canImport(FoundationModels)` and `#available`, because the app still supports iOS 17.6 and macOS 14. `NoteSummarizer.availability` (checked when the editor appears) hides the button on older systems and devices without Apple Intelligence; when Apple Intelligence is off or still downloading, the button stays and the sheet says so. The steps are in `SummaryPipeline`, apart from the model so they're testable with a fake: a note up to 6,000 characters is one request; a longer one is split by `TextChunker` (between lines, then words), each part is summarized, then the part summaries are combined (a few rounds at most). If the model reports `exceededContextWindowSize`, the part size is halved and it starts again, down to 750 characters. Each request uses a new `LanguageModelSession`, temperature 0.3 and at most 200 answer tokens, and asks for the note's own language. Nothing is stored: the summary exists only in the sheet unless inserted.
 - **Platform differences:** kept to `#if os(macOS)` / `#if os(iOS)` blocks. `Color.cardBackground` (`Views/Color+Platform.swift`) is `secondarySystemBackground` on iOS and `controlBackgroundColor` on macOS. The inline navigation title is iOS-only. On macOS the window opens at 900 × 650. **+** has the shortcut `Cmd+N` (also works with an iPad keyboard). `moreToolbarItems` (**Export** and **Appearance**) uses `.secondaryAction` on iOS (the **⋯** menu) and `.primaryAction` on macOS, so on the Mac they sit right next to **+**. On the Mac the search field is in the sidebar above the grid (`.searchable(placement: .sidebar)`), so it's always shown in full; the editor's **Done** calls `makeFirstResponder(nil)` before clearing the focus, because clearing it alone moved the focus into the search field; and changing the appearance cross-fades each window for 0.3 s (`Appearance.apply(animated:)`, a `CATransition` on the window's frame view). Don't use UIKit/AppKit types outside these blocks.
 - **Appearance:** the app uses only system colors, so it follows the device's light or dark mode. The toolbar has an **Appearance** button (a `Menu` with a drop-down showing the current mode's icon, holding an inline System / Light / Dark picker; in the **⋯** menu on iPhone and iPad, next to **+** on the Mac) (System / Light / Dark); the choice is an `Appearance` value in `@AppStorage(Appearance.storageKey)` and `JustNotesApp` applies it: `.preferredColorScheme(appearance.colorScheme)` on iOS, `NSApp.appearance = appearance.nsAppearance` on macOS (see Decisions).
 
@@ -71,10 +72,14 @@ JustNotes/
   Views/NoteEditorView.swift new / edit note screen, with Delete
   Views/DeleteNoteConfirmation.swift  shared "Delete this note?" dialog
   Views/ExportSettingsView.swift      pick / change / turn off the export folder, last export status
+  Views/SummarySheet.swift   summary of the open note: progress, Copy, Insert at Top, Try Again
+  Summary/SummaryPipeline.swift  TextChunker, the summarize-in-parts steps, SummaryError, SummaryAvailability (no model, testable)
+  Summary/NoteSummarizer.swift   Apple Intelligence (Foundation Models) adapter and availability
   Export/MarkdownExport.swift  note → Markdown, file names, writing the folder (no SwiftUI, testable)
   Export/AutoExport.swift      remembered folder (bookmark) and running exports in the background
 JustNotesTests/              not yet part of any Xcode target
   MarkdownExportTests.swift  Markdown contents, file names, writing and cleaning the folder
+  SummaryPipelineTests.swift splitting text; summarizing in parts, combining, retrying smaller (fake model)
   NoteSearchTests.swift      search matching
   NoteEditingTests.swift     editor save and delete rules
   NotesContainerTests.swift  local store works; duplicate ids allowed
@@ -168,6 +173,17 @@ Sync needs a paid Apple Developer account or a school (Developer University Prog
 - [x] Check on the Mac (user tested: switching modes, the fade, the toolbar)
 - [x] Light and dark mode work correctly (user tested, 2026-12-08)
 
+### Phase 7: summarize with Apple Intelligence (code written on branch `phase-7-summarize`, not yet built)
+- [x] **Summarize** button in the editor, shown only where Apple Intelligence can run (iOS / iPadOS / macOS 26+ on supported devices)
+- [x] Summary sheet: Copy, Insert at Top, Try Again; messages for Apple Intelligence off, not ready, unsupported language, too long
+- [x] Long notes summarized in parts and combined; smaller parts if the context window is exceeded
+- [x] Tests with a fake model (`SummaryPipelineTests`)
+- [ ] Build on a Mac (Xcode with the iOS / macOS 26 SDK) and run the tests
+- [ ] Check on the iPad Air (M3): short note, long note (several parts), Insert at Top, Copy, closing the sheet early, Apple Intelligence turned off
+- [ ] Check the note languages you use (Ukrainian, Czech?): `unsupportedLanguageOrLocale` shows a message
+- [ ] Check on the Mac (needs macOS 26 with Apple Intelligence on) and that the button is hidden on iOS 17/18
+- [ ] Maybe later: save the summary on the note and show it on the card (model change + Markdown export)
+
 ### Later / ideas
 - [ ] Apple Vision (visionOS) support
 - [ ] Notepads (note groups) if wanted
@@ -193,8 +209,12 @@ Sync needs a paid Apple Developer account or a school (Developer University Prog
 - **Markdown with front matter:** readable in any editor (and in Obsidian), and the `id` and dates allow an import later.
 - **`nonisolated` export types:** the target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, so `MarkdownExport` and its value types are marked `nonisolated` to run off the main thread.
 - **Appearance in `UserDefaults`, applied at the root:** `.preferredColorScheme` on the window's root view covers every screen and sheet; `nil` (System) follows the device. It's a per-device preference, so it won't sync with iCloud. **macOS uses `NSApp.appearance` instead:** a Mac window that `preferredColorScheme` made dark stayed dark after switching back to System (`nil`).
+- **Apple Intelligence on device, not a cloud API:** free, private and offline, which fits the local-only app, and it works with a free developer account. The trade-off is a small model with a context window of about 4,096 tokens and only Apple Intelligence devices and languages; summarizing in parts covers long notes.
+- **Summary isn't saved (yet):** the first version shows it in a sheet, so the data model, iCloud schema and Markdown export don't change. Insert at Top is how to keep one.
 
 ## Changelog
+
+- **2026-12-08:** Phase 7 started on branch `phase-7-summarize` (from `main`): a **Summarize** button in the editor that summarizes the note on the device with Apple Intelligence (Foundation Models), in a sheet with Copy, Insert at Top and Try Again. Long notes are summarized in parts. New `Summary/SummaryPipeline.swift`, `Summary/NoteSummarizer.swift`, `Views/SummarySheet.swift` and `SummaryPipelineTests` (10 tests). Written on Windows: **not built, run or tested yet**; the Foundation Models calls are written from the iOS 26 API and may need small fixes for the SDK on the Mac.
 
 - **2026-12-08:** Merged phases 2–6 and the Mac fixes into `main`. User tested: the app works on a real iPad Air (M3) with iPadOS 27; create, edit and delete work on iPhone, iPad and Mac; the split view is good; the icon shows (may be retouched later); export to an iCloud Drive folder works; light and dark mode work. Apple Vision support moved to Later. Still open: a test target, the Mac's User Selected File (Read/Write), iOS 17/18, and the date reset when migrating an old store.
 

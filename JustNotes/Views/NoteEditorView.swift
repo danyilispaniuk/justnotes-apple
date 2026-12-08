@@ -16,6 +16,9 @@ struct NoteEditorView: View {
     @State private var title: String
     @State private var text: String
     @State private var noteToDelete: Note?
+    @State private var isShowingSummary = false
+    /// Hidden on devices and OS versions without Apple Intelligence.
+    @State private var summaryAvailability = SummaryAvailability.unsupported
     @FocusState private var focusedField: Field?
 
     /// Called after the note is deleted. When nil (the iPhone stack), the editor dismisses itself.
@@ -59,6 +62,17 @@ struct NoteEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            if summaryAvailability != .unsupported {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        isShowingSummary = true
+                    } label: {
+                        Label("Summarize", systemImage: "sparkles")
+                    }
+                    .disabled(isBlank)
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                }
+            }
             if let note {
                 ToolbarItem(placement: .primaryAction) {
                     Button(role: .destructive) {
@@ -76,8 +90,14 @@ struct NoteEditorView: View {
             }
         }
         .deleteNoteConfirmation(for: $noteToDelete, perform: delete)
+        .sheet(isPresented: $isShowingSummary) {
+            SummarySheet(title: title, text: text) { summary in
+                text = summary + "\n\n" + text
+            }
+        }
         .onAppear {
             if note == nil { focusedField = .title }
+            summaryAvailability = NoteSummarizer.availability
         }
         .onDisappear(perform: save)
         .onChange(of: scenePhase) { _, phase in
@@ -127,6 +147,11 @@ struct NoteEditorView: View {
             .font(.title2.bold())
             .focused($focusedField, equals: .title)
         #endif
+    }
+
+    private var isBlank: Bool {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     #if os(macOS)
