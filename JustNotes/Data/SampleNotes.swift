@@ -1,9 +1,8 @@
 import Foundation
 import SwiftData
 
+/// Sample notes for SwiftUI previews. The app itself starts with no notes.
 enum SampleNotes {
-    static let seededKey = "didSeedSampleNotes"
-
     /// Notes of different lengths and ages, so the grid and sorting can be tested.
     static func make(now: Date = .now) -> [Note] {
         func daysAgo(_ days: Double) -> Date { now.addingTimeInterval(-days * 24 * 60 * 60) }
@@ -34,20 +33,6 @@ enum SampleNotes {
                  text: "Simplicity is prerequisite for reliability.",
                  createdAt: daysAgo(30)),
         ]
-    }
-
-    /// Inserts the sample notes once, on first launch, if the store is empty.
-    /// Returns true when notes were inserted.
-    @MainActor
-    @discardableResult
-    static func seedIfNeeded(context: ModelContext, defaults: UserDefaults = .standard) throws -> Bool {
-        guard !defaults.bool(forKey: seededKey) else { return false }
-        defer { defaults.set(true, forKey: seededKey) }
-
-        guard try context.fetchCount(FetchDescriptor<Note>()) == 0 else { return false }
-        make().forEach(context.insert)
-        try context.save()
-        return true
     }
 }
 

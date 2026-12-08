@@ -94,7 +94,9 @@ struct MarkdownExportTests {
         #expect(summary == ExportSummary(written: 2, deleted: 0, total: 2))
         #expect(try mdFiles(in: folder) == ["One.md", "Two.md"])
         let one = try String(contentsOf: folder.appending(path: "One.md"), encoding: .utf8)
-        #expect(one == files[0].contents)
+        // Both notes have the same creation date, so their order depends on the random ids:
+        // look the file up by name instead of by index.
+        #expect(one == files.first { $0.name == "One.md" }?.contents)
     }
 
     @Test func unchangedFilesAreNotRewritten() throws {

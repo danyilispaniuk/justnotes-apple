@@ -21,6 +21,7 @@ struct NotesListView: View {
     @State private var selection: EditorTarget?
     @State private var noteToDelete: Note?
     @State private var isShowingExport = false
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
 
     private var filteredNotes: [Note] {
         notes.filter { $0.matches(searchText) }
@@ -62,40 +63,77 @@ struct NotesListView: View {
             notesPage
                 .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 640)
         } detail: {
-            switch selection {
-            case .note(let note):
-                NoteEditorView(note: note, onDelete: { selection = nil })
-                    .id(selection)
-            case .new:
-                NoteEditorView(note: nil, onDelete: { selection = nil })
-                    .id(selection)
-            case nil:
-                ContentUnavailableView(
-                    "No note selected",
-                    systemImage: "note.text",
-                    description: Text("Choose a note, or tap + to create one.")
-                )
+            Group {
+                switch selection {
+                case .note(let note):
+                    NoteEditorView(note: note, onDelete: { selection = nil })
+                        .id(selection)
+                case .new:
+                    NoteEditorView(note: nil, onDelete: { selection = nil })
+                        .id(selection)
+                case nil:
+                    ContentUnavailableView(
+                        "No note selected",
+                        systemImage: "note.text",
+                        description: Text("Choose a note, or tap + to create one.")
+                    )
+                }
             }
+        }
+    }
+
+    /// Export and Appearance: in the ⋯ menu on iPhone and iPad, next to + on the Mac.
+    private var moreItemsPlacement: ToolbarItemPlacement {
+        #if os(macOS)
+        .primaryAction
+        #else
+        .secondaryAction
+        #endif
+    }
+
+    @ToolbarContentBuilder
+    private var moreToolbarItems: some ToolbarContent {
+        ToolbarItem(placement: moreItemsPlacement) {
+            Button {
+                isShowingExport = true
+            } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+            }
+        }
+        ToolbarItem(placement: moreItemsPlacement) {
+            // A button showing the current mode with a drop-down of the three choices.
+            Menu {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases) { option in
+                        Label(option.title, systemImage: option.systemImage)
+                            .tag(option)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Label("Appearance", systemImage: appearance.systemImage)
+            }
+            .menuIndicator(.visible)
         }
     }
 
     private var notesPage: some View {
         content
             .navigationTitle("Recent notes")
+            #if os(macOS)
+            // In the sidebar, above the grid, the field is always shown in full.
+            .searchable(text: $searchText, placement: .sidebar, prompt: "Search")
+            #else
             .searchable(text: $searchText, prompt: "Search")
+            #endif
             .toolbar {
+                moreToolbarItems
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: createNote) {
                         Label("New note", systemImage: "plus")
                     }
                     .keyboardShortcut("n")
-                }
-                ToolbarItem(placement: .secondaryAction) {
-                    Button {
-                        isShowingExport = true
-                    } label: {
-                        Label("Export", systemImage: "square.and.arrow.up")
-                    }
                 }
             }
             .sheet(isPresented: $isShowingExport) {

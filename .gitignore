@@ -66,3 +66,6 @@ fastlane/test_output
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Resource forks from ZIPs made on a Mac
+__MACOSX/

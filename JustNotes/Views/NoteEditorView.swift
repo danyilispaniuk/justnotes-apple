@@ -1,5 +1,8 @@
 import SwiftUI
 import SwiftData
+#if os(macOS)
+import AppKit
+#endif
 
 /// Creates a new note (`note == nil`) or edits an existing one. Changes are saved
 /// when leaving the screen or when the app goes to the background; there's no Save button.
@@ -27,9 +30,7 @@ struct NoteEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Title", text: $title, axis: .vertical)
-                .font(.title2.bold())
-                .focused($focusedField, equals: .title)
+            titleField
 
             TextEditor(text: $text)
                 .font(.body)
@@ -70,7 +71,7 @@ struct NoteEditorView: View {
             }
             if focusedField != nil {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { focusedField = nil }
+                    Button("Done", action: endEditing)
                 }
             }
         }
@@ -82,6 +83,66 @@ struct NoteEditorView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { save() }
         }
+    }
+
+    @ViewBuilder
+    private var titleField: some View {
+        #if os(macOS)
+        // A Mac TextField is a bordered one-line control where Return ends editing.
+        // A TextEditor lets Return start a new line; a hidden copy of the title sets
+        // its height, so the box grows with the text.
+        Text(titleForSizing)
+            .font(.title2.bold())
+            .padding(.horizontal, 5) // the text view's own line padding
+            .padding(.vertical, 2) // slack, so the last line is never clipped
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hidden()
+            .overlay {
+                TextEditor(text: $title)
+                    .font(.title2.bold())
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(true)
+                    .focused($focusedField, equals: .title)
+            }
+            .overlay(alignment: .topLeading) {
+                if title.isEmpty {
+                    Text("Title")
+                        .font(.title2.bold())
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 8)
+            .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(focusedField == .title ? Color.accentColor : Color.secondary.opacity(0.25),
+                                  lineWidth: focusedField == .title ? 2 : 1)
+            }
+            .animation(.easeOut(duration: 0.15), value: focusedField)
+        #else
+        TextField("Title", text: $title, axis: .vertical)
+            .font(.title2.bold())
+            .focused($focusedField, equals: .title)
+        #endif
+    }
+
+    #if os(macOS)
+    /// Text drops a trailing empty line, so add a space to keep the height of a new line.
+    private var titleForSizing: String {
+        title.isEmpty || title.hasSuffix("\n") ? title + " " : title
+    }
+    #endif
+
+    /// Hides the keyboard on iOS. On the Mac, clearing the focus alone would move it to
+    /// the next field (the search field), so the window first stops all editing.
+    private func endEditing() {
+        #if os(macOS)
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        #endif
+        focusedField = nil
     }
 
     private func save() {

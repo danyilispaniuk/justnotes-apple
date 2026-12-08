@@ -41,15 +41,16 @@ Tests: `Cmd+U` in Xcode, or `xcodebuild test -scheme JustNotes -destination 'pla
 
 - **Model:** `Note` is a SwiftData `@Model` with `id: UUID`, `title`, `text`, `createdAt: Date`, `updatedAt: Date`. It's ready for iCloud sync: every property has a default value and nothing is unique, since CloudKit supports neither (plain properties; renamed from `created` / `updated` with no migration, see Decisions). `Note.matches(_:)` holds the search rule (case-insensitive on title or text, blank query matches all) so it can be unit-tested.
 - **Storage:** `NotesContainer.make(syncEnabled:inMemory:)` (`Data/NotesContainer.swift`) is the one place the store is set up, for the app, `previewContainer` and the tests. With sync off it sets `cloudKitDatabase: .none`, so the store stays local even if an iCloud entitlement is added; with sync on it uses `.private(CloudSync.containerIdentifier)`. `JustNotesApp` passes the container with `.modelContainer(_:)`. Views read with `@Query` and write via `@Environment(\.modelContext)`.
-- **Sample data:** `SampleNotes.seedIfNeeded(context:defaults:)` runs in `JustNotesApp.init`. It inserts the 8 sample notes once, only when the `didSeedSampleNotes` `UserDefaults` flag is unset and the store is empty, then sets the flag, so deleted samples never come back. Seeding is skipped when `CloudSync.isEnabled` is true, so new devices don't each add their own copy of the samples. Previews use the in-memory `previewContainer`.
+- **Sample data:** none in the app: a fresh install starts with no notes and shows "No notes yet". `SampleNotes.make()` (8 notes of different lengths and ages) is only used by `previewContainer`, the in-memory container for SwiftUI previews. Older installs may still have a `didSeedSampleNotes` flag in `UserDefaults`; nothing reads it.
 - **Main page (`NotesListView`):** titled "Recent notes", `@Query` sorted by `updatedAt` descending, `.searchable` using `Note.matches`, a **+** toolbar button that pushes an empty `NoteEditorView` (`navigationDestination(isPresented:)`), and a Google Keep-style staggered grid (`MasonryLayout`, columns at least 165 pt wide, 12 pt spacing): 2 columns on iPhone in portrait, 4 in landscape and on the open iPhone Duo, more on iPad. Each card goes into the shortest column, so cards of different heights pack without gaps. `ContentUnavailableView` for no notes and for no search results. Long-press (iPhone, iPad) or right-click (Mac) on a card shows a **Delete** context menu.
 - **Two layouts:** in compact width (iPhone, iPad in narrow multitasking) a `NavigationStack`: tapping a card pushes `NoteEditorView` via `navigationDestination(for: Note.self)`, and **+** pushes an empty one. In regular width (iPad) and always on macOS a `NavigationSplitView`: the grid is the sidebar column (320–640 pt wide), the editor is the detail column, and the selected card gets an accent border. The detail column shows the `EditorTarget` in `selection` (`.note(Note)` or `.new(UUID)`), with `.id(selection)` so switching notes makes a fresh editor (the old one saves as it disappears). With nothing selected it shows "No note selected". Changing the iPad window between widths switches layouts and drops the current selection.
 - **Card (`NoteCard`):** the card's height follows its content, like Google Keep: the bold title is always shown in full, the text takes 1 to 7 lines, then the formatted `updatedAt` date, on a rounded `Color.cardBackground`. An empty title or empty text is hidden.
-- **Editor (`NoteEditorView`):** one screen for new and existing notes, like Google Keep: a multi-line title field, a text editor with a "Note" placeholder, and an "Edited …" footer for existing notes. There's no Save button. Changes are saved when leaving the screen (`onDisappear`) and when the app leaves the foreground (`scenePhase`). A new note opens with the title focused, and **Done** hides the keyboard. A saved note has a **Delete** (trash) toolbar button, also `Cmd+Delete`. After deleting, the editor dismisses itself on iPhone or calls `onDelete` (which clears the selection) in the split view.
+- **Editor (`NoteEditorView`):** one screen for new and existing notes, like Google Keep: a multi-line title field (on the Mac a `TextEditor` in a rounded box with an accent outline while focused, sized by a hidden copy of the title, because a Mac `TextField` is a bordered one-line control where Return ends editing), a text editor with a "Note" placeholder, and an "Edited …" footer for existing notes. There's no Save button. Changes are saved when leaving the screen (`onDisappear`) and when the app leaves the foreground (`scenePhase`). A new note opens with the title focused, and **Done** hides the keyboard. A saved note has a **Delete** (trash) toolbar button, also `Cmd+Delete`. After deleting, the editor dismisses itself on iPhone or calls `onDelete` (which clears the selection) in the split view.
 - **Delete:** always confirmed with the shared `deleteNoteConfirmation` dialog ("Delete this note?" / "This can't be undone.", `Views/DeleteNoteConfirmation.swift`), then `NoteEditing.delete`. From the grid, the note's editor is closed first and the delete runs on the next main-actor turn, so the editor never shows a deleted note.
 - **Save rules (`NoteEditing.save`, `Models/NoteEditing.swift`):** kept out of the view so they can be tested. An empty new note is discarded. A new note with content is inserted. An unchanged note isn't touched, so its `updatedAt` date stays. A changed note gets the new values and `updatedAt = now`, which moves it to the top. An existing note cleared completely (title and text blank) is deleted, like Keep. "Blank" means only whitespace. `save` ignores a note that's already deleted, so an editor closing on a deleted note can't bring it back. Every write ends with `modelContext.save()` (see Decisions).
 - **Auto export to Markdown (`Export/`):** the toolbar's **Export** button (`.secondaryAction`, in the overflow menu on iPhone) opens `ExportSettingsView`, where the user picks a folder once with `fileImporter` (any Files location: iCloud Drive, On My iPhone, a Mac folder). `AutoExport` (`@Observable`, passed with `.environment`) keeps the folder as a bookmark in `UserDefaults` (`exportFolderBookmark`; security-scoped on macOS) and exports after every `ModelContext.didSave` and once at launch. The export copies the notes into `ExportedNote` values on the main actor, then `MarkdownExport.writeToPickedFolder` writes them on a background task, one export after another, with file coordination. Files go into a `JustNotes` subfolder of the picked folder: one `.md` per note with front matter (`id`, `created`, `updated`), the title as `# heading`, then the text. The file name is the title (or the text's first line, or "Untitled"), with unsafe characters removed and at most 60 characters; same names get " 2", " 3" in creation order, ignoring case. A hidden `.justnotes-export.json` lists the files the app wrote, so files of deleted or renamed notes are removed and other files are never touched. Unchanged files aren't rewritten. Turning export off keeps the files.
-- **Platform differences:** kept to `#if os(macOS)` / `#if os(iOS)` blocks. `Color.cardBackground` (`Views/Color+Platform.swift`) is `secondarySystemBackground` on iOS and `controlBackgroundColor` on macOS. The inline navigation title is iOS-only. On macOS the window opens at 900 × 650. **+** has the shortcut `Cmd+N` (also works with an iPad keyboard). Don't use UIKit/AppKit types outside these blocks.
+- **Platform differences:** kept to `#if os(macOS)` / `#if os(iOS)` blocks. `Color.cardBackground` (`Views/Color+Platform.swift`) is `secondarySystemBackground` on iOS and `controlBackgroundColor` on macOS. The inline navigation title is iOS-only. On macOS the window opens at 900 × 650. **+** has the shortcut `Cmd+N` (also works with an iPad keyboard). `moreToolbarItems` (**Export** and **Appearance**) uses `.secondaryAction` on iOS (the **⋯** menu) and `.primaryAction` on macOS, so on the Mac they sit right next to **+**. On the Mac the search field is in the sidebar above the grid (`.searchable(placement: .sidebar)`), so it's always shown in full; the editor's **Done** calls `makeFirstResponder(nil)` before clearing the focus, because clearing it alone moved the focus into the search field; and changing the appearance cross-fades each window for 0.3 s (`Appearance.apply(animated:)`, a `CATransition` on the window's frame view). Don't use UIKit/AppKit types outside these blocks.
+- **Appearance:** the app uses only system colors, so it follows the device's light or dark mode. The toolbar has an **Appearance** button (a `Menu` with a drop-down showing the current mode's icon, holding an inline System / Light / Dark picker; in the **⋯** menu on iPhone and iPad, next to **+** on the Mac) (System / Light / Dark); the choice is an `Appearance` value in `@AppStorage(Appearance.storageKey)` and `JustNotesApp` applies it: `.preferredColorScheme(appearance.colorScheme)` on iOS, `NSApp.appearance = appearance.nsAppearance` on macOS (see Decisions).
 
 ## File layout
 
@@ -57,10 +58,11 @@ Tests: `Cmd+U` in Xcode, or `xcodebuild test -scheme JustNotes -destination 'pla
 JustNotes.xcodeproj/         Xcode project (app target only for now)
 JustNotes/
   Assets.xcassets            asset catalog (accent color, AppIcon)
-  JustNotesApp.swift         app entry, model container, first-launch seeding
+  JustNotesApp.swift         app entry, model container, appearance
   Models/Note.swift          SwiftData model + search matching
   Models/NoteEditing.swift   save rules for the editor (create, update, discard, delete)
-  Data/SampleNotes.swift     sample notes, seeding, preview container
+  Models/Appearance.swift    System / Light / Dark choice (stored in UserDefaults)
+  Data/SampleNotes.swift     sample notes and the preview container (previews only)
   Data/NotesContainer.swift  store setup and the iCloud sync switch (`CloudSync.isEnabled`, off)
   Views/NotesListView.swift  main page (grid, search, + button, empty states, stack / split layouts)
   Views/NoteCard.swift       grid card
@@ -74,9 +76,9 @@ JustNotes/
 JustNotesTests/              not yet part of any Xcode target
   MarkdownExportTests.swift  Markdown contents, file names, writing and cleaning the folder
   NoteSearchTests.swift      search matching
-  SampleNotesTests.swift     seeding runs once, only on an empty store
   NoteEditingTests.swift     editor save and delete rules
   NotesContainerTests.swift  local store works; duplicate ids allowed
+  AppearanceTests.swift      appearance choices map to color schemes; stored values stay the same
 Tools/AppIcon/               Python + Pillow scripts that generate AppIcon.appiconset (not part of the app)
 ```
 
@@ -100,35 +102,36 @@ To regenerate the icon (needs Python with Pillow): `python -I Tools/AppIcon/make
 - [x] Set the macOS minimum deployment to 14.0
 - [x] Build for macOS (0 errors; built app's minimum is macOS 14.0)
 - [ ] Run on macOS (My Mac) and check the window, grid and `Cmd+N`
-- [ ] Set a real bundle identifier (currently `devplaceholder...`) before running on a device
+- [x] Set a real bundle identifier: `com.danyilispaniukpersonalteam.JustNotes` (team `8U8CWL6976`, set in Xcode). The iCloud container in Phase 4 must use the same ID
 - [x] Check on the iPhone simulator (iPhone 18 Pro, iOS 27.2), portrait and landscape; relaunch keeps notes and doesn't re-seed
 - [x] Check on an iPhone Duo simulator (iOS 27.2 build 24B91016s): closed, half-open and open
 - [ ] Check on an iPad simulator, portrait and landscape
 - [x] Fix dates on iOS 26 (every card showed 1. 1. 2001): renamed `updated` to `updatedAt`
 - [ ] Check on iOS 17 and 18 (no simulators installed; iPhone 8 can't run iOS 17, use iPhone SE 2nd generation; the iOS 17 simulator is about a 7 GB download)
 
-### Phase 2: create and edit (code written on branch `phase-2-create-edit`, not yet built)
+### Phase 2: create and edit (code written on branch `phase-2-create-edit`; builds and tests pass, not yet run)
 - [x] New note screen (title + text): **+** opens an empty `NoteEditorView`
 - [x] Edit note screen: tapping a card opens `NoteEditorView`; saves on back and when the app goes to the background; editing bumps `updatedAt` so the note moves to the top
 - [x] Empty new notes are discarded; clearing an existing note deletes it (like Google Keep)
 - [x] Tests for the save rules (`NoteEditingTests`)
-- [ ] Build on a Mac, run the tests, and check create / edit / clear on iPhone, iPad and Mac
+- [ ] Check create / edit / clear on iPhone, iPad and Mac
 
-### Phase 3: delete and iPad layout (code written on branch `phase-3-delete-split-view`, not yet built)
+### Phase 3: delete and iPad layout (code written on branch `phase-3-delete-split-view`; builds and tests pass, not yet run)
 - [x] Delete with confirmation: card context menu (long-press / right-click) and a trash button in the editor (`Cmd+Delete`)
 - [x] Split view on iPad (regular width) and Mac: grid on the left, editor on the right, selected card highlighted
 - [x] Tests: delete removes the note; saving a deleted note does nothing
-- [ ] Build on a Mac, run the tests, and check delete and the split view on iPhone, iPad (portrait, landscape, Split View multitasking), iPhone Duo and Mac
+- [ ] Check delete and the split view on iPhone, iPad (portrait, landscape, Split View multitasking), iPhone Duo and Mac
 - [ ] Check which layout the open iPhone Duo gets (regular width would mean the split view)
 - No swipe-to-delete: swipe actions only work in a `List`, and the grid is a custom layout. The context menu replaces it.
 
-### Phase 4: iCloud sync (prepared on branch `phase-4-icloud-ready`, switched off)
+### Phase 4: iCloud sync (prepared on branch `phase-4-icloud-ready`, switched off; builds and tests pass)
 Sync needs a paid Apple Developer account or a school (Developer University Program) team: free accounts can't use iCloud. So the code is ready but off, and the app stays local until then.
 - [x] Make `Note` CloudKit-compatible: no `@Attribute(.unique)` on `id`, a default value for every property
 - [x] One store setup (`NotesContainer`) with a switch, `CloudSync.isEnabled` (now `false`), and an explicit local store while it's off
-- [x] Sample notes: not added when sync is on
+- [x] Sample notes: not added when sync is on (since 2026-12-07 they're never added)
 - [x] Tests: the local store works; duplicate ids are allowed (`NotesContainerTests`)
-- [ ] Build on a Mac and run the tests. Removing the unique constraint and adding defaults changes the model: if an older build's store fails to open, delete and reinstall the app (see Decisions)
+- [x] Build on a Mac and run the tests. Removing the unique constraint and adding defaults changes the model: if an older build's store fails to open, delete and reinstall the app (see Decisions)
+- [ ] An older store does open, but the migration resets every note's `createdAt` / `updatedAt` to the launch time (seen on the iPhone 18 Pro simulator with the Nov 30 store; text and ids were kept). Fine before release (reinstall), but find the cause before the model changes again after shipping
 
 **To turn sync on** (once a paid or school team is available, on a Mac):
 1. In Xcode, select that team under Signing & Capabilities and set a real bundle identifier, such as `com.danyilispaniuk.justnotes`.
@@ -141,20 +144,27 @@ Sync needs a paid Apple Developer account or a school (Developer University Prog
 - [ ] Check sync between iPhone, iPad and Mac
 - [ ] Consider merging duplicate notes (same `id`) that sync could create
 
-### Phase 5: app icon (images made on branch `phase-5-app-icon`, not yet built)
+### Phase 5: app icon (images made on branch `phase-5-app-icon`; builds, icon set)
 - [x] Make the icon from the Android app's newest artwork, the adaptive launcher icon (`../justnotes-android/app/src/main/res/drawable/ic_launcher_foreground.xml` on the `#F0EFEB` background), not the older `front.svg` / `justnotes-big.svg`
 - [x] Add `JustNotes/Assets.xcassets/AppIcon.appiconset`: iOS/iPadOS 1024 × 1024 light, dark and tinted, and the macOS sizes 16 to 512 @1x/@2x
-- [ ] In Xcode, target **General → App Icons and Launch Screen**, set **App Icon** to `AppIcon` (the project has no `ASSETCATALOG_COMPILER_APPICON_NAME` yet), then build
+- [x] Set **App Icon** to `AppIcon` (`ASSETCATALOG_COMPILER_APPICON_NAME`, added to `project.xcproj` by hand because the Xcode setting didn't save); the build now has `Assets.car` and `CFBundleIconName = AppIcon`
 - [ ] Check it on the home screen (light, dark, tinted), in Settings and Spotlight, on iPad, and in the Mac Dock and Finder
 
-### Phase 6: auto export to Markdown (code written on branch `phase-6-markdown-export`, not yet built)
+### Phase 6: auto export to Markdown (code written on branch `phase-6-markdown-export`; builds and tests pass, not yet run)
 - [x] Pick an export folder once (`fileImporter`), remembered as a bookmark
 - [x] Export every note as a `.md` file into `<folder>/JustNotes` after every save and at launch; remove files of deleted notes
 - [x] Settings sheet from the toolbar: folder, last export, Export Now, turn off
 - [x] Tests: Markdown contents, file names, writing and cleaning the folder (`MarkdownExportTests`)
 - [ ] On the Mac, in Xcode: target **Signing & Capabilities → App Sandbox → File Access → User Selected File**, change **Read Only** to **Read/Write** (now `ENABLE_USER_SELECTED_FILES = readonly`), or the Mac app can't write the files
-- [ ] Build, run the tests, and check on iPhone (iCloud Drive and On My iPhone folders), iPad and Mac: create, edit, rename, delete, relaunch, and moving or deleting the folder
+- [ ] Check on iPhone (iCloud Drive and On My iPhone folders), iPad and Mac: create, edit, rename, delete, relaunch, and moving or deleting the folder
 - [ ] Maybe later: import notes back from the `.md` files (the front matter `id` makes it possible)
+
+### Appearance (done on branch `phase-6-markdown-export`)
+- [x] System / Light / Dark choice in the **⋯** menu, remembered between launches; the app already followed the device's dark mode through system colors
+- [x] Fix on Mac: switching back to System kept the window dark (now `NSApp.appearance`)
+- [x] Check on the Mac (user tested: switching modes, the fade, the toolbar)
+- [ ] Check on iPad
+
 
 ### Later / ideas
 - [ ] Notepads (note groups) if wanted
@@ -163,7 +173,7 @@ Sync needs a paid Apple Developer account or a school (Developer University Prog
 
 - **SwiftData over a JSON file:** sorting, `@Query` and live UI updates come built in, and it scales to edit and delete.
 - **Custom `MasonryLayout` instead of `LazyVGrid`:** SwiftUI has no built-in staggered grid, and a regular grid leaves gaps under short cards. The layout isn't lazy, so it measures every card. That's fine for local notes, but use a lazy approach if note counts grow into the thousands.
-- **Xcode project made in Xcode's UI and committed:** XcodeGen needs Homebrew, which the school Macs don't have, so `project.yml` was removed. Change targets and build settings in Xcode on a Mac, not by hand-editing `project.xcproj`.
+- **Xcode project made in Xcode's UI and committed:** XcodeGen needs Homebrew, which the school Macs don't have, so `project.yml` was removed. Change targets and build settings in Xcode on a Mac, not by hand-editing `project.xcproj` (exception: the one-line App Icon setting, added by hand with the user's OK after the Xcode change didn't save).
 - **Native macOS SwiftUI over Mac Catalyst:** the views are plain SwiftUI, so a few `#if os` blocks are enough, and the app looks like a real Mac app.
 - **Minimum column width 165 pt:** picked so the open iPhone Duo (about 835 pt of grid width) gets 4 columns instead of 5, while every iPhone in portrait, the folded Duo included, keeps 2. Anything from about 158 to 170 pt gives the same result on iPhone; iPads get one column fewer than at 150 pt.
 - **Don't name model properties after `NSManagedObject` members:** SwiftData stores models with Core Data, and on iOS 26 and earlier a property called `updated` reads back Core Data's `isUpdated` flag (so the date was always 0). Avoid names like `updated`, `deleted`, `inserted`, `fault`, `description`, `hash` or `entity`. Dates end in `At` (`createdAt`, `updatedAt`).
@@ -173,15 +183,33 @@ Sync needs a paid Apple Developer account or a school (Developer University Prog
 - **Size class decides the layout, not the device:** `horizontalSizeClass == .regular` picks the split view, so an iPad in narrow multitasking gets the iPhone layout. macOS has no size classes and always uses the split view.
 - **The grid stays a grid in the split view:** the sidebar is wide enough for 2 masonry columns, so iPad keeps the Keep look instead of switching to a `List`.
 - **iCloud prepared but off:** the free Apple account can't use iCloud, so phase 4 makes the model and store ready and keeps `CloudSync.isEnabled = false`. The store is set to `cloudKitDatabase: .none` while off, because SwiftData's default would start syncing by itself once an iCloud entitlement exists.
-- **No sample notes with sync:** each device would otherwise add its own 8 samples on first launch, and they'd all sync. Without sync, seeding works as before.
+- **No sample notes in the app:** a fresh install starts empty, like a real notes app. This also avoids every synced device adding its own copy of the samples.
 - **App icon from the Android launcher icon, generated by script:** the off-white background matches Android. iOS images are full squares without alpha (the system rounds the corners); the dark variant has a transparent background so the system draws its dark one; the tinted variant is grayscale. macOS images include the rounded square, margin and shadow, because macOS doesn't mask icons. Change the icon by editing the scripts and regenerating, not by hand.
 - **Export to a folder the user picks:** works with a free Apple account (no iCloud entitlement needed) and the files can live outside the app, so they survive deleting it. The app's own iCloud Drive folder would need a paid account. iOS can't run timed exports in the background, so exports follow saves instead.
 - **Export into a `JustNotes` subfolder with a manifest:** the app only deletes files it wrote itself, so picking a folder that already has files is safe.
 - **Markdown with front matter:** readable in any editor (and in Obsidian), and the `id` and dates allow an import later.
 - **`nonisolated` export types:** the target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, so `MarkdownExport` and its value types are marked `nonisolated` to run off the main thread.
-- **Seeding flag in `UserDefaults`:** seeding checks both the flag and an empty store, so samples are added only on the very first launch.
+- **Appearance in `UserDefaults`, applied at the root:** `.preferredColorScheme` on the window's root view covers every screen and sheet; `nil` (System) follows the device. It's a per-device preference, so it won't sync with iCloud. **macOS uses `NSApp.appearance` instead:** a Mac window that `preferredColorScheme` made dark stayed dark after switching back to System (`nil`).
 
 ## Changelog
+
+- **2026-12-07:** Mac: **Done** in the editor no longer jumps into the search field (the window now ends editing first); the search field sits in the sidebar above the grid and is always expanded; picking Light / Dark / System cross-fades the window (0.3 s, no fade at launch). iOS and macOS build; 29 tests pass. An off-screen render shows the full-width search field at the top of the sidebar (the render can't draw the columns' content, so the grid isn't in it). Checked by the user on the Mac: Done, the always-expanded search with the grid under it, and the fade all work.
+
+- **2026-12-07:** Mac editor: the title is now a rounded input box (card color, thin border, accent outline while focused, grey "Title" placeholder) where Return starts a new line and the box grows with the text. iPhone and iPad keep the `TextField(axis: .vertical)`. iOS and macOS build; 29 tests pass. Checked with off-screen renders of the real Mac editor (empty, one line, three wrapped lines): no clipping. Not checked by hand on the Mac: typing, Tab, and focus on a new note.
+
+- **2026-12-07:** Mac toolbar: **Export** and **Appearance** now sit right next to **+** (`.primaryAction` on macOS, shared `moreToolbarItems` in `NotesListView`), and Appearance is an icon button with a drop-down (`Menu` + inline `Picker`) instead of a pop-up picker. iPhone and iPad keep both in the **⋯** menu (checked on the iPhone simulator: submenu with a checkmark on the current mode; dismissing the menu doesn't change it). Confirmed by the user's screenshot: the Mac Dock now shows the app icon and Dark works. iOS and macOS build; 29 tests pass. Not checked by eye: the new Mac toolbar.
+
+- **2026-12-07:** A fresh install no longer gets the 8 sample notes: removed `SampleNotes.seedIfNeeded` and its call in `JustNotesApp`, and deleted `SampleNotesTests` (3 tests). `SampleNotes.make()` stays for SwiftUI previews. iOS and macOS build; 29 tests pass. Checked on the iPhone 18 Pro simulator: after uninstalling, a fresh install opens on "No notes yet". Existing installs keep their notes.
+
+- **2026-12-07:** Mac fixes. Appearance: switching from Dark back to System kept the Mac window dark (SwiftUI's `preferredColorScheme(nil)` doesn't undo a forced scheme on macOS); macOS now sets `NSApp.appearance`, iOS still uses `preferredColorScheme`. New Mac-only test (32 tests pass); iOS and macOS build. Not yet checked on the Mac by eye. Icon: the Mac build has `AppIcon.icns` and every Mac size in `Assets.car`, but the Dock showed the generic icon, most likely LaunchServices' cached entry for the Xcode build path from before the icon was set; re-registered it with `lsregister -f`.
+
+- **2026-12-07:** Added an in-app Appearance choice (System / Light / Dark) in the toolbar's **⋯** menu: new `Models/Appearance.swift`, applied with `.preferredColorScheme` at the app root and saved with `@AppStorage("appearance")`, plus `AppearanceTests` (3 tests). Fixed a flaky export test (`writesOneFilePerNote` picked `files[0]`, whose order depends on random ids when creation dates are equal). iOS and macOS build with 0 errors; all 31 tests pass. Checked on the iPhone 18 Pro simulator in dark mode: Light overrides it, System goes back to dark, and Light is kept after relaunch. Not checked: iPad, Mac, and the Export sheet in each mode.
+
+- **2026-12-07:** Built and installed on a real iPad Air 11-inch (M3), iPadOS 26.7.3, from Xcode. Needed: Developer Mode on the iPad, a real bundle identifier (`com.danyilispaniukpersonalteam.JustNotes`, for Debug and Release), and the App Icon setting, which was missing, so the app had no icon (no `Assets.car`). Added `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon` to `project.xcproj`; a simulator build now contains the icons. Not checked yet: the icon on the iPad after reinstalling, and the app itself on the iPad. Signing from a non-interactive shell fails with `errSecInternalComponent` (keychain), so device builds are done from Xcode.
+
+- **2026-12-07:** Ran the phase 6 build on the iPhone 18 Pro simulator (iOS 27.2). Works: create (+ opens the editor with the title focused), edit (saves on back and moves the note to the top), delete from the long-press menu with the "Delete this note?" dialog, the editor shows a trash button and an "Edited …" footer, and export to On My iPhone (front matter, heading, manifest; a new note's file appears after saving and goes away after deleting). Found: opening the Nov 30 store migrated it but reset all notes' dates to the launch time (see Phase 4); it also still holds an empty "New note" made by phase 1's placeholder +. The export sheet shows an On My iPhone folder as "File Provider Storage/JustNotes". Not checked: search, deleting with the editor's trash button or Cmd+Delete, landscape, iPad, Mac, iCloud Drive folders.
+
+- **2026-12-07:** Built the phase 6 branch (phases 2–6 together) on a Mac with Xcode 27: the iOS Simulator and macOS builds both have 0 errors and 0 compiler warnings. All 28 tests pass (5 suites), run as a temporary Swift package on macOS with the target's MainActor default isolation, since there is still no test target. Not done: running the app on a simulator or the Mac, setting App Icon, and switching User Selected File to Read/Write.
 
 - **2026-12-06:** Phase 6 started on branch `phase-6-markdown-export` (from `phase-5-app-icon`): auto export of every note as a Markdown file into a folder the user picks, kept current after every save, with a settings sheet from the toolbar. New `Export/MarkdownExport.swift`, `Export/AutoExport.swift`, `Views/ExportSettingsView.swift` and 11 tests. Written on Windows: **not built, run or tested yet**, and the Mac app needs User Selected File set to Read/Write in Xcode.
 

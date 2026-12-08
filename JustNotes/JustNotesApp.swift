@@ -1,10 +1,14 @@
 import SwiftUI
 import SwiftData
+#if os(macOS)
+import AppKit
+#endif
 
 @main
 struct JustNotesApp: App {
     let container: ModelContainer
     @State private var autoExport = AutoExport()
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
 
     init() {
         do {
@@ -12,21 +16,21 @@ struct JustNotesApp: App {
         } catch {
             fatalError("Failed to create model container: \(error)")
         }
-
-        // With sync on, each new device would add its own copy of the samples, and
-        // the user's real notes may still be on their way from iCloud. So no samples.
-        guard !CloudSync.isEnabled else { return }
-        do {
-            try SampleNotes.seedIfNeeded(context: container.mainContext)
-        } catch {
-            print("Failed to seed sample notes: \(error)")
-        }
+        // A fresh install starts with no notes; the sample notes are only for previews.
     }
 
     var body: some Scene {
         WindowGroup {
             NotesListView()
                 .environment(autoExport)
+                #if os(macOS)
+                .onChange(of: appearance, initial: true) { old, new in
+                    // No fade at launch, only when the user picks another mode.
+                    new.apply(animated: old != new)
+                }
+                #else
+                .preferredColorScheme(appearance.colorScheme)
+                #endif
                 // Every create, edit and delete ends with a save, so exporting after each
                 // save keeps the Markdown files current. Also once at launch.
                 .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
