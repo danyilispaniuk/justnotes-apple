@@ -140,7 +140,7 @@ struct MarkdownExportTests {
 
     @Test func drawingIsMarkedInTheFrontMatter() {
         var withDrawing = note("Sketch")
-        withDrawing.hasDrawing = true
+        withDrawing.drawingData = Data([1])
 
         #expect(MarkdownExport.markdown(for: withDrawing).contains("drawing: true\n---"))
         #expect(!MarkdownExport.markdown(for: note("Plain")).contains("drawing:"))
@@ -148,8 +148,137 @@ struct MarkdownExportTests {
 
     @Test func noteWithOnlyADrawingIsNamedDrawing() {
         var drawingOnly = note("", "")
-        drawingOnly.hasDrawing = true
+        drawingOnly.drawingData = Data([1])
 
         #expect(MarkdownExport.baseName(for: drawingOnly) == "Drawing")
+    }
+
+    // MARK: Drawing pictures (PNG)
+
+    /// Stands in for PencilKit: "renders" a drawing as its own bytes, and counts renders.
+    private final class FakeRenderer {
+        var renders = 0
+        func render(_ data: Data) -> Data? {
+            renders += 1
+            return Data("png:".utf8) + data
+        }
+    }
+
+    private func sketch(_ title: String, drawing: [UInt8]) -> ExportedNote {
+        var sketch = note(title, "Some text")
+        sketch.drawingData = Data(drawing)
+        return sketch
+    }
+
+    @Test func drawingGetsAPNGWithTheSameNameAndALink() {
+        let files = MarkdownExport.files(for: [sketch("Trip to Rome", drawing: [1, 2])])
+
+        #expect(files.map(\.name) == ["Trip to Rome.md", "Trip to Rome.png"])
+        #expect(files[1].content == .drawing(Data([1, 2])))
+        // The link comes last, with the space percent-encoded.
+        #expect(files[0].contents?.hasSuffix("Some text\n\n![Drawing](Trip%20to%20Rome.png)\n") == true)
+    }
+
+    @Test func noteWithoutDrawingHasNoPNG() {
+        let files = MarkdownExport.files(for: [note("Plain", "Text")])
+        #expect(files.map(\.name) == ["Plain.md"])
+        #expect(files[0].contents?.contains("![") == false)
+    }
+
+    @Test func sameNamesNumberThePictureToo() {
+        let first = sketch("Sketch", drawing: [1])
+        var second = sketch("Sketch", drawing: [2])
+        second.createdAt = first.createdAt.addingTimeInterval(60)
+
+        let names = MarkdownExport.files(for: [second, first]).map(\.name)
+        #expect(names == ["Sketch.md", "Sketch.png", "Sketch 2.md", "Sketch 2.png"])
+    }
+
+    @Test func linkPathEncodesSpecialCharacters() {
+        #expect(MarkdownExport.linkPath("Plan (v2) [draft].png") == "Plan%20%28v2%29%20%5Bdraft%5D.png")
+    }
+
+    @Test func pngIsWrittenAndCountedAsOneNote() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = FakeRenderer()
+
+        let summary = try MarkdownExport.write(MarkdownExport.files(for: [sketch("Sketch", drawing: [7])]),
+                                               to: folder, renderPNG: renderer.render)
+
+        #expect(summary == ExportSummary(written: 2, deleted: 0, total: 1))
+        let png = try Data(contentsOf: folder.appending(path: "Sketch.png"))
+        #expect(png == Data("png:".utf8) + Data([7]))
+    }
+
+    /// Exports run after every save, so an unchanged drawing must not be rendered again.
+    @Test func unchangedDrawingIsNotRenderedAgain() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = FakeRenderer()
+        let files = MarkdownExport.files(for: [sketch("Sketch", drawing: [7])])
+
+        try MarkdownExport.write(files, to: folder, renderPNG: renderer.render)
+        let summary = try MarkdownExport.write(files, to: folder, renderPNG: renderer.render)
+
+        #expect(renderer.renders == 1)
+        #expect(summary.written == 0)
+    }
+
+    @Test func changedDrawingIsRenderedAgain() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = FakeRenderer()
+
+        try MarkdownExport.write(MarkdownExport.files(for: [sketch("Sketch", drawing: [7])]),
+                                 to: folder, renderPNG: renderer.render)
+        try MarkdownExport.write(MarkdownExport.files(for: [sketch("Sketch", drawing: [8])]),
+                                 to: folder, renderPNG: renderer.render)
+
+        #expect(renderer.renders == 2)
+        #expect(try Data(contentsOf: folder.appending(path: "Sketch.png")) == Data("png:".utf8) + Data([8]))
+    }
+
+    @Test func deletedPNGIsRenderedAgain() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = FakeRenderer()
+        let files = MarkdownExport.files(for: [sketch("Sketch", drawing: [7])])
+
+        try MarkdownExport.write(files, to: folder, renderPNG: renderer.render)
+        try FileManager.default.removeItem(at: folder.appending(path: "Sketch.png"))
+        try MarkdownExport.write(files, to: folder, renderPNG: renderer.render)
+
+        #expect(renderer.renders == 2)
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "Sketch.png").path(percentEncoded: false)))
+    }
+
+    @Test func pngIsRemovedWithItsDrawingOrNote() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let renderer = FakeRenderer()
+        let withDrawing = sketch("Sketch", drawing: [7])
+        var cleared = withDrawing
+        cleared.drawingData = nil
+
+        try MarkdownExport.write(MarkdownExport.files(for: [withDrawing]), to: folder, renderPNG: renderer.render)
+        let summary = try MarkdownExport.write(MarkdownExport.files(for: [cleared]), to: folder, renderPNG: renderer.render)
+
+        #expect(summary.deleted == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+            .filter { !$0.hasPrefix(".") } == ["Sketch.md"])
+    }
+
+    /// Folders exported before drawings had a manifest that was a plain list of names.
+    @Test func oldManifestIsStillRead() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try MarkdownExport.write(MarkdownExport.files(for: [note("Old")]), to: folder)
+        let manifestURL = folder.appending(path: MarkdownExport.manifestName)
+        try JSONEncoder().encode(["Old.md"]).write(to: manifestURL)
+
+        #expect(MarkdownExport.readManifest(at: manifestURL) == MarkdownExport.Manifest(files: ["Old.md"]))
+        let summary = try MarkdownExport.write([], to: folder)
+        #expect(summary.deleted == 1)
     }
 }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A note copied into plain values, so an export can be prepared on the main actor
@@ -8,22 +9,45 @@ nonisolated struct ExportedNote: Equatable, Sendable {
     var text: String
     var createdAt: Date
     var updatedAt: Date
-    /// Drawings aren't exported as images yet; the front matter says the note has one.
-    var hasDrawing = false
+    /// The note's PencilKit drawing, exported as a PNG next to the Markdown file.
+    var drawingData: Data? = nil
+
+    var hasDrawing: Bool { drawingData != nil }
 }
 
 extension ExportedNote {
     @MainActor
     init(_ note: Note) {
         self.init(id: note.id, title: note.title, text: note.text,
-                  createdAt: note.createdAt, updatedAt: note.updatedAt, hasDrawing: note.hasDrawing)
+                  createdAt: note.createdAt, updatedAt: note.updatedAt, drawingData: note.drawingData)
     }
 }
 
-/// One Markdown file to write: its name inside the export folder and its contents.
+/// One file to write: its name inside the export folder and what goes in it.
 nonisolated struct ExportFile: Equatable, Sendable {
+    enum Content: Equatable, Sendable {
+        /// A note's Markdown.
+        case markdown(String)
+        /// A note's drawing (PencilKit data), rendered to a PNG only when it changed.
+        case drawing(Data)
+    }
+
     var name: String
-    var contents: String
+    var content: Content
+
+    init(name: String, content: Content) {
+        self.name = name
+        self.content = content
+    }
+
+    init(name: String, contents: String) {
+        self.init(name: name, content: .markdown(contents))
+    }
+
+    /// The Markdown text, or nil for a drawing.
+    var contents: String? {
+        if case .markdown(let text) = content { text } else { nil }
+    }
 }
 
 nonisolated struct ExportSummary: Equatable, Sendable {
@@ -44,8 +68,9 @@ nonisolated enum MarkdownExport {
 
     // MARK: Contents
 
-    /// Front matter with the note's id and dates, then the title as a heading, then the text.
-    static func markdown(for note: ExportedNote) -> String {
+    /// Front matter with the note's id and dates, then the title as a heading, then the text,
+    /// then the drawing's picture when `drawingFileName` is given.
+    static func markdown(for note: ExportedNote, drawingFileName: String? = nil) -> String {
         var frontMatterLines = [
             "---",
             "id: \(note.id.uuidString)",
@@ -67,7 +92,18 @@ nonisolated enum MarkdownExport {
         if !text.isEmpty {
             sections.append(text)
         }
+        if let drawingFileName {
+            sections.append("![Drawing](\(linkPath(drawingFileName)))")
+        }
         return sections.joined(separator: "\n\n") + "\n"
+    }
+
+    /// A file name as a Markdown link target: spaces and other special characters are
+    /// percent-encoded, which Obsidian, VS Code and GitHub all understand.
+    static func linkPath(_ fileName: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "()[]")
+        return fileName.addingPercentEncoding(withAllowedCharacters: allowed) ?? fileName
     }
 
     // MARK: File names
@@ -97,44 +133,64 @@ nonisolated enum MarkdownExport {
         return name
     }
 
-    /// One file per note. Notes with the same name get " 2", " 3"… in the order they were
-    /// created, so names stay stable. Names are compared ignoring case, because the
-    /// Mac and iOS file systems usually do.
+    /// One Markdown file per note, plus a PNG with the same name for a note with a drawing.
+    /// Notes with the same name get " 2", " 3"… in the order they were created, so names
+    /// stay stable. Names are compared ignoring case, because the Mac and iOS file systems
+    /// usually do.
     static func files(for notes: [ExportedNote]) -> [ExportFile] {
         let ordered = notes.sorted {
             ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString)
         }
         var used = Set<String>()
-        return ordered.map { note in
+        var files: [ExportFile] = []
+        for note in ordered {
             let base = baseName(for: note)
-            var name = "\(base).md"
+            var name = base
             var number = 2
             while used.contains(name.lowercased()) {
-                name = "\(base) \(number).md"
+                name = "\(base) \(number)"
                 number += 1
             }
             used.insert(name.lowercased())
-            return ExportFile(name: name, contents: markdown(for: note))
+
+            let pictureName = note.drawingData == nil ? nil : "\(name).png"
+            files.append(ExportFile(name: "\(name).md",
+                                    content: .markdown(markdown(for: note, drawingFileName: pictureName))))
+            if let pictureName, let drawingData = note.drawingData {
+                files.append(ExportFile(name: pictureName, content: .drawing(drawingData)))
+            }
         }
+        return files
     }
 
     // MARK: Writing
 
+    /// What the last export wrote: every file name, and a fingerprint of each exported
+    /// drawing, so a PNG is only rendered again when its drawing changed.
+    struct Manifest: Codable, Equatable {
+        var files: [String] = []
+        /// PNG file name → SHA-256 of the drawing data it was rendered from.
+        var drawings: [String: String] = [:]
+    }
+
     /// Writes `files` into `folder` (created if needed) and removes files that an earlier
     /// export wrote but that no longer belong to a note. Files the app didn't write are
-    /// left alone. Unchanged files aren't rewritten.
+    /// left alone. Unchanged files aren't rewritten, and a drawing is only rendered (with
+    /// `renderPNG`) when it changed or its PNG is missing.
     @discardableResult
-    static func write(_ files: [ExportFile], to folder: URL, fileManager: FileManager = .default) throws -> ExportSummary {
+    static func write(_ files: [ExportFile], to folder: URL, fileManager: FileManager = .default,
+                      renderPNG: (Data) -> Data? = DrawingPNG.render) throws -> ExportSummary {
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
 
         let manifestURL = folder.appending(path: manifestName)
         let previous = readManifest(at: manifestURL)
         let current = files.map(\.name)
-        var summary = ExportSummary(total: files.count)
+        var manifest = Manifest(files: current.sorted())
+        var summary = ExportSummary(total: files.filter { $0.contents != nil }.count)
 
         // Delete first: if only the case of a name changed ("Idea.md" → "idea.md"),
         // deleting after writing would remove the new file on a case-insensitive disk.
-        for name in previous.subtracting(current).sorted() {
+        for name in Set(previous.files).subtracting(current).sorted() {
             let url = folder.appending(path: name)
             if fileManager.fileExists(atPath: url.path(percentEncoded: false)) {
                 try fileManager.removeItem(at: url)
@@ -144,7 +200,21 @@ nonisolated enum MarkdownExport {
 
         for file in files {
             let url = folder.appending(path: file.name)
-            let data = Data(file.contents.utf8)
+            let data: Data
+            switch file.content {
+            case .markdown(let text):
+                data = Data(text.utf8)
+            case .drawing(let drawingData):
+                let fingerprint = fingerprint(of: drawingData)
+                let exists = fileManager.fileExists(atPath: url.path(percentEncoded: false))
+                if exists, previous.drawings[file.name] == fingerprint {
+                    manifest.drawings[file.name] = fingerprint
+                    continue
+                }
+                guard let png = renderPNG(drawingData) else { continue }
+                manifest.drawings[file.name] = fingerprint
+                data = png
+            }
             if let existing = try? Data(contentsOf: url), existing == data {
                 continue
             }
@@ -152,11 +222,18 @@ nonisolated enum MarkdownExport {
             summary.written += 1
         }
 
-        let manifest = try JSONEncoder().encode(current.sorted())
-        if (try? Data(contentsOf: manifestURL)) != manifest {
-            try manifest.write(to: manifestURL, options: .atomic)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let manifestData = try encoder.encode(manifest)
+        if (try? Data(contentsOf: manifestURL)) != manifestData {
+            try manifestData.write(to: manifestURL, options: .atomic)
         }
         return summary
+    }
+
+    /// SHA-256 of a drawing's data, as hex.
+    static func fingerprint(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Writes into the `JustNotes` subfolder of a folder the user picked (which may be in
@@ -182,11 +259,23 @@ nonisolated enum MarkdownExport {
 
     // MARK: Helpers
 
-    private static func readManifest(at url: URL) -> Set<String> {
-        guard let data = try? Data(contentsOf: url),
-              let names = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+    /// The last export's manifest. Exports before drawings were exported wrote a plain
+    /// list of names, which is still read.
+    static func readManifest(at url: URL) -> Manifest {
+        guard let data = try? Data(contentsOf: url) else { return Manifest() }
+        var manifest: Manifest
+        if let decoded = try? JSONDecoder().decode(Manifest.self, from: data) {
+            manifest = decoded
+        } else if let names = try? JSONDecoder().decode([String].self, from: data) {
+            manifest = Manifest(files: names)
+        } else {
+            return Manifest()
+        }
         // Only plain names in this folder, never paths, in case the file was edited by hand.
-        return Set(names.filter { !$0.contains("/") && $0.hasSuffix(".md") })
+        manifest.files = manifest.files.filter {
+            !$0.contains("/") && ($0.hasSuffix(".md") || $0.hasSuffix(".png"))
+        }
+        return manifest
     }
 
     /// Joins the non-empty lines with spaces (the title field allows several lines).

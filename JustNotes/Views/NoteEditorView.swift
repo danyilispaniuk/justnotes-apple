@@ -39,22 +39,24 @@ struct NoteEditorView: View {
         VStack(alignment: .leading, spacing: 8) {
             titleField
 
-            TextEditor(text: $text)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .focused($focusedField, equals: .text)
-                .overlay(alignment: .topLeading) {
-                    if text.isEmpty {
-                        Text("Note")
-                            .foregroundStyle(.tertiary)
-                            .padding(.top, 8)
-                            .padding(.leading, 5)
-                            .allowsHitTesting(false)
+            // The note field: the text and the drawing below it scroll together as one
+            // page, like Apple Notes. The text grows with its content instead of scrolling
+            // on its own, and the drawing keeps the full page width.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    noteTextField
+                    if let drawingData {
+                        drawingPicture(drawingData)
                     }
                 }
-
-            if let drawingData {
-                drawingPreview(drawingData)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            // Tapping the empty space below the note puts the cursor in the text.
+            .background {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { focusedField = .text }
             }
 
             if let note {
@@ -176,20 +178,55 @@ struct NoteEditorView: View {
         #endif
     }
 
+    /// The note's text, growing with its content (the note field scrolls as a whole).
+    @ViewBuilder
+    private var noteTextField: some View {
+        #if os(macOS)
+        // Same trick as the Mac title: a TextEditor (Return starts a new line) sized by a
+        // hidden copy of the text, with its own scrolling off.
+        Text(text.isEmpty || text.hasSuffix("\n") ? text + " " : text)
+            .font(.body)
+            .padding(.horizontal, 5) // the text view's own line padding
+            .padding(.vertical, 2) // slack, so the last line is never clipped
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hidden()
+            .overlay {
+                TextEditor(text: $text)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(true)
+                    .focused($focusedField, equals: .text)
+            }
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("Note")
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                }
+            }
+        #else
+        // A vertical TextField grows with its text, and Return starts a new line.
+        TextField("Note", text: $text, axis: .vertical)
+            .font(.body)
+            .focused($focusedField, equals: .text)
+        #endif
+    }
+
     /// Tapping the drawing opens it for editing on iPhone and iPad; the Mac only shows it.
     @ViewBuilder
-    private func drawingPreview(_ data: Data) -> some View {
+    private func drawingPicture(_ data: Data) -> some View {
         #if os(iOS) || os(visionOS)
-        Button {
-            endEditing()
-            isDrawing = true
-        } label: {
-            DrawingPreview(data: data, maxHeight: 180)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens the drawing")
+        // A tap gesture, not a Button: a Button took scroll drags as taps, so scrolling
+        // past the drawing opened it (and the rest of the drag drew a line).
+        DrawingPreview(data: data, maxHeight: nil, fillsPageWidth: true)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: openDrawing)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Opens the drawing")
+            .accessibilityAction { openDrawing() }
         #else
-        DrawingPreview(data: data, maxHeight: 180)
+        DrawingPreview(data: data, maxHeight: nil, fillsPageWidth: true)
         #endif
     }
 
@@ -204,6 +241,11 @@ struct NoteEditorView: View {
         title.isEmpty || title.hasSuffix("\n") ? title + " " : title
     }
     #endif
+
+    private func openDrawing() {
+        endEditing()
+        isDrawing = true
+    }
 
     /// Hides the keyboard on iOS. On the Mac, clearing the focus alone would move it to
     /// the next field (the search field), so the window first stops all editing.

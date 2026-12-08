@@ -78,7 +78,7 @@ struct DrawingCanvas: UIViewRepresentable {
 /// Pinch to zoom in up to 4×. The page scrolls only downward and always keeps about one
 /// screen of empty space below the lowest stroke, so it grows as you draw.
 final class GrowingCanvasView: PKCanvasView {
-    static let pageWidth: CGFloat = 768
+    static let pageWidth = DrawingStorage.pageWidth
     private var fittedWidth: CGFloat = 0
 
     override func layoutSubviews() {

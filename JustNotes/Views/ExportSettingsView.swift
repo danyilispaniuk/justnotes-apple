@@ -28,7 +28,7 @@ struct ExportSettingsView: View {
                             .foregroundStyle(.red)
                     }
                 } footer: {
-                    Text("Each note is saved as a Markdown (.md) file in a JustNotes folder inside the folder you choose, such as one in iCloud Drive. The files are updated whenever you add, edit or delete a note. Turning auto export off keeps the files.")
+                    Text("Each note is saved as a Markdown (.md) file in a JustNotes folder inside the folder you choose, such as one in iCloud Drive. A drawing is saved as a picture (.png) next to its note. The files are updated whenever you add, edit or delete a note. Turning auto export off keeps the files.")
                 }
 
                 Section {
