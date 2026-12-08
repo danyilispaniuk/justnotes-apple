@@ -22,7 +22,7 @@ struct NoteCard: View {
                     .lineLimit(7)
             }
 
-            if let drawingData = note.drawingData {
+            if let drawingData = note.firstDrawingData {
                 DrawingPreview(data: drawingData, maxHeight: 120)
             }
 

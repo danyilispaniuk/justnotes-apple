@@ -6,20 +6,35 @@ import Foundation
 nonisolated struct ExportedNote: Equatable, Sendable {
     var id: UUID
     var title: String
-    var text: String
+    /// The text parts and drawings; each drawing is exported as a PNG next to the Markdown file.
+    var content: NoteContent
     var createdAt: Date
     var updatedAt: Date
-    /// The note's PencilKit drawing, exported as a PNG next to the Markdown file.
-    var drawingData: Data? = nil
 
-    var hasDrawing: Bool { drawingData != nil }
+    init(id: UUID, title: String, content: NoteContent, createdAt: Date, updatedAt: Date) {
+        self.id = id
+        self.title = title
+        self.content = content
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    /// A note with plain text and at most one drawing.
+    init(id: UUID, title: String, text: String, createdAt: Date, updatedAt: Date, drawingData: Data? = nil) {
+        self.init(id: id, title: title, content: NoteContent(text: text, drawing: drawingData),
+                  createdAt: createdAt, updatedAt: updatedAt)
+    }
+
+    /// All the text (`NoteContent.plainText`).
+    var text: String { content.plainText }
+    var hasDrawing: Bool { content.hasDrawings }
 }
 
 extension ExportedNote {
     @MainActor
     init(_ note: Note) {
-        self.init(id: note.id, title: note.title, text: note.text,
-                  createdAt: note.createdAt, updatedAt: note.updatedAt, drawingData: note.drawingData)
+        self.init(id: note.id, title: note.title, content: note.content,
+                  createdAt: note.createdAt, updatedAt: note.updatedAt)
     }
 }
 
@@ -68,9 +83,11 @@ nonisolated enum MarkdownExport {
 
     // MARK: Contents
 
-    /// Front matter with the note's id and dates, then the title as a heading, then the text,
-    /// then the drawing's picture when `drawingFileName` is given.
-    static func markdown(for note: ExportedNote, drawingFileName: String? = nil) -> String {
+    /// Front matter with the note's id and dates, then the title as a heading, then the text
+    /// parts with a link to each drawing's picture between them, in the note's order.
+    /// `drawingFileNames` are the pictures' file names, one per drawing; without them
+    /// (or with too few) the drawings are left out.
+    static func markdown(for note: ExportedNote, drawingFileNames: [String] = []) -> String {
         var frontMatterLines = [
             "---",
             "id: \(note.id.uuidString)",
@@ -79,6 +96,9 @@ nonisolated enum MarkdownExport {
         ]
         if note.hasDrawing {
             frontMatterLines.append("drawing: true")
+            if note.content.drawings.count > 1 {
+                frontMatterLines.append("drawings: \(note.content.drawings.count)")
+            }
         }
         frontMatterLines.append("---")
         let frontMatter = frontMatterLines.joined(separator: "\n")
@@ -88,12 +108,14 @@ nonisolated enum MarkdownExport {
         if !heading.isEmpty {
             sections.append("# \(heading)")
         }
-        let text = note.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty {
-            sections.append(text)
-        }
-        if let drawingFileName {
-            sections.append("![Drawing](\(linkPath(drawingFileName)))")
+        for (index, part) in note.content.texts.enumerated() {
+            let text = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty {
+                sections.append(text)
+            }
+            if index < note.content.drawings.count, drawingFileNames.indices.contains(index) {
+                sections.append("![Drawing](\(linkPath(drawingFileNames[index])))")
+            }
         }
         return sections.joined(separator: "\n\n") + "\n"
     }
@@ -133,10 +155,11 @@ nonisolated enum MarkdownExport {
         return name
     }
 
-    /// One Markdown file per note, plus a PNG with the same name for a note with a drawing.
-    /// Notes with the same name get " 2", " 3"… in the order they were created, so names
-    /// stay stable. Names are compared ignoring case, because the Mac and iOS file systems
-    /// usually do.
+    /// One Markdown file per note, plus a PNG per drawing: `Name.png` for the first,
+    /// `Name (2).png`, `Name (3).png`… for the next ones. Notes with the same name get " 2",
+    /// " 3"… in the order they were created, so names stay stable; a name is only used when
+    /// none of the note's files clash with another note's. Names are compared ignoring case,
+    /// because the Mac and iOS file systems usually do.
     static func files(for notes: [ExportedNote]) -> [ExportFile] {
         let ordered = notes.sorted {
             ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString)
@@ -144,23 +167,30 @@ nonisolated enum MarkdownExport {
         var used = Set<String>()
         var files: [ExportFile] = []
         for note in ordered {
+            let drawings = note.content.drawings
             let base = baseName(for: note)
             var name = base
             var number = 2
-            while used.contains(name.lowercased()) {
+            while fileNames(for: name, drawings: drawings.count).contains(where: { used.contains($0.lowercased()) }) {
                 name = "\(base) \(number)"
                 number += 1
             }
-            used.insert(name.lowercased())
+            let names = fileNames(for: name, drawings: drawings.count)
+            used.formUnion(names.map { $0.lowercased() })
 
-            let pictureName = note.drawingData == nil ? nil : "\(name).png"
-            files.append(ExportFile(name: "\(name).md",
-                                    content: .markdown(markdown(for: note, drawingFileName: pictureName))))
-            if let pictureName, let drawingData = note.drawingData {
-                files.append(ExportFile(name: pictureName, content: .drawing(drawingData)))
+            let pictureNames = Array(names.dropFirst())
+            files.append(ExportFile(name: names[0],
+                                    content: .markdown(markdown(for: note, drawingFileNames: pictureNames))))
+            for (pictureName, drawing) in zip(pictureNames, drawings) {
+                files.append(ExportFile(name: pictureName, content: .drawing(drawing)))
             }
         }
         return files
+    }
+
+    /// The Markdown file's name, then one PNG name per drawing.
+    private static func fileNames(for name: String, drawings: Int) -> [String] {
+        ["\(name).md"] + (0..<drawings).map { $0 == 0 ? "\(name).png" : "\(name) (\($0 + 1)).png" }
     }
 
     // MARK: Writing

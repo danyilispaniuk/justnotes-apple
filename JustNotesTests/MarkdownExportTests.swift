@@ -140,7 +140,7 @@ struct MarkdownExportTests {
 
     @Test func drawingIsMarkedInTheFrontMatter() {
         var withDrawing = note("Sketch")
-        withDrawing.drawingData = Data([1])
+        withDrawing.content.appendDrawing(Data([1]))
 
         #expect(MarkdownExport.markdown(for: withDrawing).contains("drawing: true\n---"))
         #expect(!MarkdownExport.markdown(for: note("Plain")).contains("drawing:"))
@@ -148,7 +148,7 @@ struct MarkdownExportTests {
 
     @Test func noteWithOnlyADrawingIsNamedDrawing() {
         var drawingOnly = note("", "")
-        drawingOnly.drawingData = Data([1])
+        drawingOnly.content.appendDrawing(Data([1]))
 
         #expect(MarkdownExport.baseName(for: drawingOnly) == "Drawing")
     }
@@ -166,7 +166,7 @@ struct MarkdownExportTests {
 
     private func sketch(_ title: String, drawing: [UInt8]) -> ExportedNote {
         var sketch = note(title, "Some text")
-        sketch.drawingData = Data(drawing)
+        sketch.content.appendDrawing(Data(drawing))
         return sketch
     }
 
@@ -259,7 +259,7 @@ struct MarkdownExportTests {
         let renderer = FakeRenderer()
         let withDrawing = sketch("Sketch", drawing: [7])
         var cleared = withDrawing
-        cleared.drawingData = nil
+        cleared.content.removeDrawing(at: 0)
 
         try MarkdownExport.write(MarkdownExport.files(for: [withDrawing]), to: folder, renderPNG: renderer.render)
         let summary = try MarkdownExport.write(MarkdownExport.files(for: [cleared]), to: folder, renderPNG: renderer.render)
@@ -280,5 +280,38 @@ struct MarkdownExportTests {
         #expect(MarkdownExport.readManifest(at: manifestURL) == MarkdownExport.Manifest(files: ["Old.md"]))
         let summary = try MarkdownExport.write([], to: folder)
         #expect(summary.deleted == 1)
+    }
+
+    // MARK: Several drawings
+
+    private func layered() -> ExportedNote {
+        var trip = note("Trip", "Day one")
+        trip.content.appendDrawing(Data([1]))
+        trip.content.texts[1] = "Day two"
+        trip.content.appendDrawing(Data([2]))
+        return trip
+    }
+
+    @Test func eachDrawingGetsItsOwnPNG() {
+        let files = MarkdownExport.files(for: [layered()])
+        #expect(files.map(\.name) == ["Trip.md", "Trip.png", "Trip (2).png"])
+        #expect(files[2].content == .drawing(Data([2])))
+    }
+
+    @Test func picturesAreLinkedBetweenTheTextInOrder() {
+        let markdown = MarkdownExport.files(for: [layered()])[0].contents ?? ""
+        #expect(markdown.hasSuffix("# Trip\n\nDay one\n\n![Drawing](Trip.png)\n\nDay two\n\n![Drawing](Trip%20%282%29.png)\n"))
+        #expect(markdown.contains("drawing: true\ndrawings: 2\n---"))
+    }
+
+    /// A later note whose own name would clash with an earlier note's second picture.
+    @Test func pictureNamesNeverClashWithOtherNotes() {
+        var other = note("Trip (2)")
+        other.createdAt = created.addingTimeInterval(60)
+        other.content.appendDrawing(Data([3]))
+
+        let names = MarkdownExport.files(for: [layered(), other]).map { $0.name.lowercased() }
+        #expect(Set(names).count == names.count)
+        #expect(names.contains("trip (2) 2.png"))
     }
 }

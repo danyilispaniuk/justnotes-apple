@@ -94,7 +94,7 @@ struct NoteEditingTests {
             Issue.record("Expected .created, got \(result)")
             return
         }
-        #expect(note.drawingData == drawing)
+        #expect(note.content.drawings == [drawing])
         #expect(note.hasDrawing)
     }
 
@@ -104,7 +104,8 @@ struct NoteEditingTests {
         let result = NoteEditing.save(title: "Shopping", text: "Milk", drawing: drawing, to: note, in: context, now: now)
 
         #expect(result == .updated(note))
-        #expect(note.drawingData == drawing)
+        #expect(note.content.drawings == [drawing])
+        #expect(note.drawingData == nil)
         #expect(note.updatedAt == now)
     }
 
@@ -139,5 +140,83 @@ struct NoteEditingTests {
 
         #expect(result == .unchanged)
         #expect(try noteCount() == 0)
+    }
+
+    // MARK: Text and several drawings
+
+    private func content(_ top: String, _ drawings: [Data], below: [String]) -> NoteContent {
+        var content = NoteContent(text: top)
+        for (drawing, text) in zip(drawings, below) {
+            content.appendDrawing(drawing)
+            content.texts[content.texts.count - 1] = text
+        }
+        return content
+    }
+
+    @Test func textUnderAndBetweenDrawingsIsSaved() throws {
+        let body = content("Top", [Data([1]), Data([2])], below: ["Middle", "Bottom"])
+
+        guard case .created(let note) = NoteEditing.save(title: "Trip", content: body, to: nil, in: context, now: now) else {
+            Issue.record("Expected .created")
+            return
+        }
+        #expect(note.content == body)
+        #expect(note.text == "Top\n\nMiddle\n\nBottom")
+        #expect(note.firstDrawingData == Data([1]))
+        #expect(note.hasDrawing)
+    }
+
+    @Test func addingASecondDrawingUpdatesTheNote() throws {
+        let note = try insertNote()
+        let one = content("Milk", [Data([1])], below: [""])
+        NoteEditing.save(title: "Shopping", content: one, to: note, in: context, now: earlier)
+
+        var two = one
+        two.appendDrawing(Data([2]))
+        let result = NoteEditing.save(title: "Shopping", content: two, to: note, in: context, now: now)
+
+        #expect(result == .updated(note))
+        #expect(note.content.drawings == [Data([1]), Data([2])])
+        #expect(note.updatedAt == now)
+    }
+
+    @Test func unchangedContentWithDrawingsKeepsTheDate() throws {
+        let note = try insertNote()
+        let body = content("Milk", [Data([1]), Data([2])], below: ["Eggs", ""])
+        NoteEditing.save(title: "Shopping", content: body, to: note, in: context, now: earlier)
+
+        let result = NoteEditing.save(title: "Shopping", content: body, to: note, in: context, now: now)
+
+        #expect(result == .unchanged)
+        #expect(note.updatedAt == earlier)
+    }
+
+    @Test func textOnlyNoteStoresNoContentData() throws {
+        guard case .created(let note) = NoteEditing.save(title: "", content: NoteContent(text: "Plain"),
+                                                         to: nil, in: context, now: now) else {
+            Issue.record("Expected .created")
+            return
+        }
+        #expect(note.contentData == nil)
+        #expect(note.text == "Plain")
+        #expect(!note.hasDrawing)
+    }
+
+    /// Notes saved by phase 8 kept their one drawing in `drawingData`.
+    @Test func phase8DrawingIsReadAndMovedOnTheNextEdit() throws {
+        let note = Note(title: "Old", text: "Above", createdAt: earlier, drawingData: Data([9]))
+        context.insert(note)
+        try context.save()
+
+        #expect(note.content == NoteContent(text: "Above", drawing: Data([9])))
+        #expect(note.firstDrawingData == Data([9]))
+
+        var edited = note.content
+        edited.texts[1] = "Below"
+        NoteEditing.save(title: "Old", content: edited, to: note, in: context, now: now)
+
+        #expect(note.drawingData == nil)
+        #expect(note.content.texts == ["Above", "Below"])
+        #expect(note.content.drawings == [Data([9])])
     }
 }

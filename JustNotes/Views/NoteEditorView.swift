@@ -7,17 +7,26 @@ import AppKit
 /// Creates a new note (`note == nil`) or edits an existing one. Changes are saved
 /// when leaving the screen or when the app goes to the background; there's no Save button.
 struct NoteEditorView: View {
-    private enum Field { case title, text }
+    /// The title, or one of the note's text parts (`NoteContent.texts`).
+    private enum Field: Hashable { case title, text(Int) }
+
+    /// The drawing open in `DrawingEditorView`: one already in the note, or a new one.
+    private enum DrawingTarget: Equatable { case existing(Int), new }
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State private var note: Note?
     @State private var title: String
-    @State private var text: String
-    /// The note's PencilKit drawing, or nil. Edited in `DrawingEditorView` on iPhone and iPad.
-    @State private var drawingData: Data?
+    /// The text and the drawings between it. Drawings are edited in `DrawingEditorView`
+    /// on iPhone and iPad.
+    @State private var content: NoteContent
     @State private var isDrawing = false
+    @State private var drawingTarget = DrawingTarget.new
+    /// The drawing being edited; `DrawingEditorView` writes it back on Done.
+    @State private var drawingDraft: Data?
+    /// The index of the drawing waiting for the delete confirmation.
+    @State private var drawingToDelete: Int?
     @State private var noteToDelete: Note?
     @State private var isShowingSummary = false
     /// Hidden on devices and OS versions without Apple Intelligence.
@@ -30,8 +39,7 @@ struct NoteEditorView: View {
     init(note: Note?, onDelete: (() -> Void)? = nil) {
         _note = State(initialValue: note)
         _title = State(initialValue: note?.title ?? "")
-        _text = State(initialValue: note?.text ?? "")
-        _drawingData = State(initialValue: note?.drawingData)
+        _content = State(initialValue: note?.content ?? NoteContent())
         self.onDelete = onDelete
     }
 
@@ -39,24 +47,27 @@ struct NoteEditorView: View {
         VStack(alignment: .leading, spacing: 8) {
             titleField
 
-            // The note field: the text and the drawing below it scroll together as one
-            // page, like Apple Notes. The text grows with its content instead of scrolling
-            // on its own, and the drawing keeps the full page width.
+            // The note field: text and drawings, one after another, scroll together as one
+            // page, like Apple Notes. Each text part grows with its content instead of
+            // scrolling on its own, and drawings keep the full page width.
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    noteTextField
-                    if let drawingData {
-                        drawingPicture(drawingData)
+                    ForEach(Array(content.texts.indices), id: \.self) { index in
+                        noteTextField(index)
+                        if index < content.drawings.count {
+                            drawingPicture(index)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
-            // Tapping the empty space below the note puts the cursor in the text.
+            // Tapping the empty space below the note puts the cursor in the last text,
+            // under the last drawing.
             .background {
                 Color.clear
                     .contentShape(Rectangle())
-                    .onTapGesture { focusedField = .text }
+                    .onTapGesture { focusedField = .text(content.texts.count - 1) }
             }
 
             if let note {
@@ -74,11 +85,9 @@ struct NoteEditorView: View {
         .toolbar {
             #if os(iOS) || os(visionOS)
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    endEditing()
-                    isDrawing = true
-                } label: {
-                    Label("Draw", systemImage: "pencil.tip.crop.circle")
+                // Adds a new drawing below everything; type under it afterwards.
+                Button(action: addDrawing) {
+                    Label("Add Drawing", systemImage: "pencil.tip.crop.circle.badge.plus")
                 }
             }
             #endif
@@ -111,17 +120,28 @@ struct NoteEditorView: View {
         }
         .deleteNoteConfirmation(for: $noteToDelete, perform: delete)
         #if os(iOS)
-        .fullScreenCover(isPresented: $isDrawing, onDismiss: save) {
-            DrawingEditorView(drawingData: $drawingData)
+        .fullScreenCover(isPresented: $isDrawing, onDismiss: finishDrawing) {
+            DrawingEditorView(drawingData: $drawingDraft)
         }
         #elseif os(visionOS)
-        .sheet(isPresented: $isDrawing, onDismiss: save) {
-            DrawingEditorView(drawingData: $drawingData)
+        .sheet(isPresented: $isDrawing, onDismiss: finishDrawing) {
+            DrawingEditorView(drawingData: $drawingDraft)
         }
         #endif
+        .confirmationDialog("Delete this drawing?", isPresented: isConfirmingDrawingDelete, titleVisibility: .visible) {
+            Button("Delete Drawing", role: .destructive) {
+                if let drawingToDelete {
+                    content.removeDrawing(at: drawingToDelete)
+                    save()
+                }
+                drawingToDelete = nil
+            }
+        } message: {
+            Text("The text around it stays.")
+        }
         .sheet(isPresented: $isShowingSummary) {
-            SummarySheet(title: title, text: text) { summary in
-                text = summary + "\n\n" + text
+            SummarySheet(title: title, text: content.plainText) { summary in
+                content.insertAtTop(summary)
             }
         }
         .onAppear {
@@ -178,28 +198,31 @@ struct NoteEditorView: View {
         #endif
     }
 
-    /// The note's text, growing with its content (the note field scrolls as a whole).
+    /// One text part, growing with its content (the note field scrolls as a whole). The first
+    /// part has the "Note" placeholder; the last one, under a drawing, has "Text".
     @ViewBuilder
-    private var noteTextField: some View {
+    private func noteTextField(_ index: Int) -> some View {
+        let text = textBinding(index)
+        let placeholder = index == 0 ? "Note" : (index == content.texts.count - 1 ? "Text" : "")
         #if os(macOS)
         // Same trick as the Mac title: a TextEditor (Return starts a new line) sized by a
         // hidden copy of the text, with its own scrolling off.
-        Text(text.isEmpty || text.hasSuffix("\n") ? text + " " : text)
+        Text(text.wrappedValue.isEmpty || text.wrappedValue.hasSuffix("\n") ? text.wrappedValue + " " : text.wrappedValue)
             .font(.body)
             .padding(.horizontal, 5) // the text view's own line padding
             .padding(.vertical, 2) // slack, so the last line is never clipped
             .frame(maxWidth: .infinity, alignment: .leading)
             .hidden()
             .overlay {
-                TextEditor(text: $text)
+                TextEditor(text: text)
                     .font(.body)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
-                    .focused($focusedField, equals: .text)
+                    .focused($focusedField, equals: .text(index))
             }
             .overlay(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text("Note")
+                if text.wrappedValue.isEmpty {
+                    Text(placeholder)
                         .foregroundStyle(.tertiary)
                         .padding(.leading, 5)
                         .allowsHitTesting(false)
@@ -207,32 +230,73 @@ struct NoteEditorView: View {
             }
         #else
         // A vertical TextField grows with its text, and Return starts a new line.
-        TextField("Note", text: $text, axis: .vertical)
+        TextField(placeholder, text: text, axis: .vertical)
             .font(.body)
-            .focused($focusedField, equals: .text)
+            .focused($focusedField, equals: .text(index))
         #endif
     }
 
-    /// Tapping the drawing opens it for editing on iPhone and iPad; the Mac only shows it.
+    /// A binding that stays safe when a text part goes away (a drawing was deleted and the
+    /// texts around it joined) while a field still holds the old index.
+    private func textBinding(_ index: Int) -> Binding<String> {
+        Binding {
+            content.texts.indices.contains(index) ? content.texts[index] : ""
+        } set: { newValue in
+            if content.texts.indices.contains(index) {
+                content.texts[index] = newValue
+            }
+        }
+    }
+
+    /// Tapping a drawing opens it for editing on iPhone and iPad; the Mac only shows it.
+    /// Its context menu can delete it (also on the Mac).
     @ViewBuilder
-    private func drawingPicture(_ data: Data) -> some View {
+    private func drawingPicture(_ index: Int) -> some View {
+        let data = content.drawings[index]
         #if os(iOS) || os(visionOS)
         // A tap gesture, not a Button: a Button took scroll drags as taps, so scrolling
         // past the drawing opened it (and the rest of the drag drew a line).
         DrawingPreview(data: data, maxHeight: nil, fillsPageWidth: true)
             .contentShape(Rectangle())
-            .onTapGesture(perform: openDrawing)
+            .onTapGesture { openDrawing(index) }
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Opens the drawing")
-            .accessibilityAction { openDrawing() }
+            .accessibilityAction { openDrawing(index) }
+            .contextMenu {
+                Button {
+                    openDrawing(index)
+                } label: {
+                    Label("Edit Drawing", systemImage: "pencil.tip.crop.circle")
+                }
+                deleteDrawingButton(index)
+            }
         #else
         DrawingPreview(data: data, maxHeight: nil, fillsPageWidth: true)
+            .contentShape(Rectangle())
+            .contextMenu { deleteDrawingButton(index) }
         #endif
+    }
+
+    private func deleteDrawingButton(_ index: Int) -> some View {
+        Button(role: .destructive) {
+            endEditing()
+            drawingToDelete = index
+        } label: {
+            Label("Delete Drawing", systemImage: "trash")
+        }
+    }
+
+    private var isConfirmingDrawingDelete: Binding<Bool> {
+        Binding {
+            drawingToDelete != nil
+        } set: { isShown in
+            if !isShown { drawingToDelete = nil }
+        }
     }
 
     private var isBlank: Bool {
         title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && content.plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     #if os(macOS)
@@ -242,9 +306,37 @@ struct NoteEditorView: View {
     }
     #endif
 
-    private func openDrawing() {
+    private func openDrawing(_ index: Int) {
+        guard content.drawings.indices.contains(index) else { return }
         endEditing()
+        drawingTarget = .existing(index)
+        drawingDraft = content.drawings[index]
         isDrawing = true
+    }
+
+    private func addDrawing() {
+        endEditing()
+        drawingTarget = .new
+        drawingDraft = nil
+        isDrawing = true
+    }
+
+    /// Puts the drawing back into the note when the drawing screen closes, then saves.
+    /// An untouched drawing comes back unchanged; a cleared one is removed; an empty new
+    /// one isn't added.
+    private func finishDrawing() {
+        switch drawingTarget {
+        case .existing(let index):
+            if content.drawings.indices.contains(index), content.drawings[index] != drawingDraft {
+                content.replaceDrawing(at: index, with: drawingDraft)
+            }
+        case .new:
+            if let drawingDraft {
+                content.appendDrawing(drawingDraft)
+            }
+        }
+        drawingDraft = nil
+        save()
     }
 
     /// Hides the keyboard on iOS. On the Mac, clearing the focus alone would move it to
@@ -257,7 +349,7 @@ struct NoteEditorView: View {
     }
 
     private func save() {
-        switch NoteEditing.save(title: title, text: text, drawing: drawingData, to: note, in: modelContext) {
+        switch NoteEditing.save(title: title, content: content, to: note, in: modelContext) {
         case .created(let saved), .updated(let saved):
             note = saved
         case .deleted:
@@ -271,8 +363,7 @@ struct NoteEditorView: View {
         // Forget the note and its text first, so the save on disappear finds nothing to keep.
         note = nil
         title = ""
-        text = ""
-        drawingData = nil
+        content = NoteContent()
         NoteEditing.delete(deleted, in: modelContext)
         if let onDelete {
             onDelete()
