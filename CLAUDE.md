@@ -98,33 +98,33 @@ To regenerate the icon (needs Python with Pillow): `python -I Tools/AppIcon/make
 - [x] Build on a Mac (0 errors)
 - [ ] Add a JustNotesTests unit test target (Swift Testing, host app JustNotes) that includes the `JustNotesTests` folder
 - [x] Run the tests (8 pass, run as a temporary Swift package on macOS because there's no test target yet)
-- [ ] In Xcode, remove Apple Vision from the app's Supported Destinations (keep iPhone, iPad and Mac)
+- Apple Vision stays in Supported Destinations: visionOS support is planned for later (see Later / ideas)
 - [x] Set the macOS minimum deployment to 14.0
 - [x] Build for macOS (0 errors; built app's minimum is macOS 14.0)
-- [ ] Run on macOS (My Mac) and check the window, grid and `Cmd+N`
+- [x] Run on macOS (My Mac): create, edit and delete work (user tested, 2026-12-08)
 - [x] Set a real bundle identifier: `com.danyilispaniukpersonalteam.JustNotes` (team `8U8CWL6976`, set in Xcode). The iCloud container in Phase 4 must use the same ID
 - [x] Check on the iPhone simulator (iPhone 18 Pro, iOS 27.2), portrait and landscape; relaunch keeps notes and doesn't re-seed
 - [x] Check on an iPhone Duo simulator (iOS 27.2 build 24B91016s): closed, half-open and open
-- [ ] Check on an iPad simulator, portrait and landscape
+- [x] Check on iPad: works on a real iPad Air 11-inch (M3) with iPadOS 27 (user tested, 2026-12-08)
 - [x] Fix dates on iOS 26 (every card showed 1. 1. 2001): renamed `updated` to `updatedAt`
 - [ ] Check on iOS 17 and 18 (no simulators installed; iPhone 8 can't run iOS 17, use iPhone SE 2nd generation; the iOS 17 simulator is about a 7 GB download)
 
-### Phase 2: create and edit (code written on branch `phase-2-create-edit`; builds and tests pass, not yet run)
+### Phase 2: create and edit (done; on `main`)
 - [x] New note screen (title + text): **+** opens an empty `NoteEditorView`
 - [x] Edit note screen: tapping a card opens `NoteEditorView`; saves on back and when the app goes to the background; editing bumps `updatedAt` so the note moves to the top
 - [x] Empty new notes are discarded; clearing an existing note deletes it (like Google Keep)
 - [x] Tests for the save rules (`NoteEditingTests`)
-- [ ] Check create / edit / clear on iPhone, iPad and Mac
+- [x] Check create / edit / delete on iPhone, iPad and Mac (user tested, 2026-12-08)
 
-### Phase 3: delete and iPad layout (code written on branch `phase-3-delete-split-view`; builds and tests pass, not yet run)
+### Phase 3: delete and iPad layout (done; on `main`)
 - [x] Delete with confirmation: card context menu (long-press / right-click) and a trash button in the editor (`Cmd+Delete`)
 - [x] Split view on iPad (regular width) and Mac: grid on the left, editor on the right, selected card highlighted
 - [x] Tests: delete removes the note; saving a deleted note does nothing
-- [ ] Check delete and the split view on iPhone, iPad (portrait, landscape, Split View multitasking), iPhone Duo and Mac
+- [x] Check delete and the split view on iPhone, iPad and Mac (user tested, 2026-12-08)
 - [ ] Check which layout the open iPhone Duo gets (regular width would mean the split view)
 - No swipe-to-delete: swipe actions only work in a `List`, and the grid is a custom layout. The context menu replaces it.
 
-### Phase 4: iCloud sync (prepared on branch `phase-4-icloud-ready`, switched off; builds and tests pass)
+### Phase 4: iCloud sync (prepared, switched off; on `main`)
 Sync needs a paid Apple Developer account or a school (Developer University Program) team: free accounts can't use iCloud. So the code is ready but off, and the app stays local until then.
 - [x] Make `Note` CloudKit-compatible: no `@Attribute(.unique)` on `id`, a default value for every property
 - [x] One store setup (`NotesContainer`) with a switch, `CloudSync.isEnabled` (now `false`), and an explicit local store while it's off
@@ -144,29 +144,32 @@ Sync needs a paid Apple Developer account or a school (Developer University Prog
 - [ ] Check sync between iPhone, iPad and Mac
 - [ ] Consider merging duplicate notes (same `id`) that sync could create
 
-### Phase 5: app icon (images made on branch `phase-5-app-icon`; builds, icon set)
+### Phase 5: app icon (done; on `main`)
 - [x] Make the icon from the Android app's newest artwork, the adaptive launcher icon (`../justnotes-android/app/src/main/res/drawable/ic_launcher_foreground.xml` on the `#F0EFEB` background), not the older `front.svg` / `justnotes-big.svg`
 - [x] Add `JustNotes/Assets.xcassets/AppIcon.appiconset`: iOS/iPadOS 1024 × 1024 light, dark and tinted, and the macOS sizes 16 to 512 @1x/@2x
 - [x] Set **App Icon** to `AppIcon` (`ASSETCATALOG_COMPILER_APPICON_NAME`, added to `project.xcproj` by hand because the Xcode setting didn't save); the build now has `Assets.car` and `CFBundleIconName = AppIcon`
-- [ ] Check it on the home screen (light, dark, tinted), in Settings and Spotlight, on iPad, and in the Mac Dock and Finder
+- [x] The icon shows on the devices (user checked, 2026-12-08)
+- [ ] Maybe later: retouch the artwork (edit `Tools/AppIcon` and regenerate)
 
-### Phase 6: auto export to Markdown (code written on branch `phase-6-markdown-export`; builds and tests pass, not yet run)
+### Phase 6: auto export to Markdown (done; on `main`)
 - [x] Pick an export folder once (`fileImporter`), remembered as a bookmark
 - [x] Export every note as a `.md` file into `<folder>/JustNotes` after every save and at launch; remove files of deleted notes
 - [x] Settings sheet from the toolbar: folder, last export, Export Now, turn off
 - [x] Tests: Markdown contents, file names, writing and cleaning the folder (`MarkdownExportTests`)
 - [ ] On the Mac, in Xcode: target **Signing & Capabilities → App Sandbox → File Access → User Selected File**, change **Read Only** to **Read/Write** (now `ENABLE_USER_SELECTED_FILES = readonly`), or the Mac app can't write the files
-- [ ] Check on iPhone (iCloud Drive and On My iPhone folders), iPad and Mac: create, edit, rename, delete, relaunch, and moving or deleting the folder
+- [x] Export to an iCloud Drive folder works (user tested, 2026-12-08); On My iPhone checked on the simulator (2026-12-07)
+- [ ] Not checked: moving or deleting the export folder while export is on
+- [ ] Cosmetic: the Export sheet shows an On My iPhone folder as "File Provider Storage/JustNotes"
 - [ ] Maybe later: import notes back from the `.md` files (the front matter `id` makes it possible)
 
-### Appearance (done on branch `phase-6-markdown-export`)
+### Appearance (done; on `main`)
 - [x] System / Light / Dark choice in the **⋯** menu, remembered between launches; the app already followed the device's dark mode through system colors
 - [x] Fix on Mac: switching back to System kept the window dark (now `NSApp.appearance`)
 - [x] Check on the Mac (user tested: switching modes, the fade, the toolbar)
-- [ ] Check on iPad
-
+- [x] Light and dark mode work correctly (user tested, 2026-12-08)
 
 ### Later / ideas
+- [ ] Apple Vision (visionOS) support
 - [ ] Notepads (note groups) if wanted
 
 ## Decisions
@@ -192,6 +195,8 @@ Sync needs a paid Apple Developer account or a school (Developer University Prog
 - **Appearance in `UserDefaults`, applied at the root:** `.preferredColorScheme` on the window's root view covers every screen and sheet; `nil` (System) follows the device. It's a per-device preference, so it won't sync with iCloud. **macOS uses `NSApp.appearance` instead:** a Mac window that `preferredColorScheme` made dark stayed dark after switching back to System (`nil`).
 
 ## Changelog
+
+- **2026-12-08:** Merged phases 2–6 and the Mac fixes into `main`. User tested: the app works on a real iPad Air (M3) with iPadOS 27; create, edit and delete work on iPhone, iPad and Mac; the split view is good; the icon shows (may be retouched later); export to an iCloud Drive folder works; light and dark mode work. Apple Vision support moved to Later. Still open: a test target, the Mac's User Selected File (Read/Write), iOS 17/18, and the date reset when migrating an old store.
 
 - **2026-12-07:** Mac: **Done** in the editor no longer jumps into the search field (the window now ends editing first); the search field sits in the sidebar above the grid and is always expanded; picking Light / Dark / System cross-fades the window (0.3 s, no fade at launch). iOS and macOS build; 29 tests pass. An off-screen render shows the full-width search field at the top of the sidebar (the render can't draw the columns' content, so the grid isn't in it). Checked by the user on the Mac: Done, the always-expanded search with the grid under it, and the fade all work.
 
