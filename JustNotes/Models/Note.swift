@@ -8,16 +8,17 @@ final class Note {
     var id: UUID = UUID()
     var title: String = ""
     /// All of the note's text (`NoteContent.plainText`): what search, cards and summaries use.
-    /// For a note with drawings, the parts are kept in `contentData`.
+    /// For a note with attachments, the parts are kept in `contentData`.
     var text: String = ""
     var createdAt: Date = Date.now
     var updatedAt: Date = Date.now
     /// Phase 8's single drawing. Read for notes saved before phase 9 and cleared when the
     /// note is saved again (the drawing then moves into `contentData`).
     @Attribute(.externalStorage) var drawingData: Data? = nil
-    /// The text parts and drawings (`NoteContent`, a binary property list), or nil for a note
-    /// without drawings, whose whole content is `text`. Optional, so adding it is a lightweight
-    /// migration and fine for CloudKit. Stored outside the database file, since drawings can be large.
+    /// The text parts with drawings, photos and code snippets between them (`NoteContent`, a
+    /// binary property list), or nil for a note without attachments, whose whole content is
+    /// `text`. Optional, so adding it is a lightweight migration and fine for CloudKit. Stored
+    /// outside the database file, since drawings and photos can be large.
     @Attribute(.externalStorage) var contentData: Data? = nil
 
     init(id: UUID = UUID(), title: String, text: String, createdAt: Date = .now, updatedAt: Date? = nil,
@@ -32,9 +33,11 @@ final class Note {
 }
 
 extension Note {
-    var hasDrawing: Bool { contentData != nil || drawingData != nil }
+    var hasDrawing: Bool {
+        drawingData != nil || (contentData != nil && content.hasDrawings)
+    }
 
-    /// The text and drawings, top to bottom. Notes from before phase 9 are read from
+    /// The text and attachments, top to bottom. Notes from before phase 9 are read from
     /// `text` and `drawingData`.
     var content: NoteContent {
         if let contentData, let content = NoteContent.decoded(from: contentData) {
@@ -43,14 +46,19 @@ extension Note {
         return NoteContent(text: text, drawing: drawingData)
     }
 
-    /// The first drawing, shown on the card.
     var firstDrawingData: Data? {
         drawingData ?? (contentData == nil ? nil : content.drawings.first)
     }
 
-    /// Stores `content`. A note without drawings keeps only `text`, as before phase 9.
+    /// The first drawing or photo, shown on the card. Decodes the content only when there is one.
+    var firstPicture: NoteAttachment? {
+        if let drawingData { return .drawing(drawingData) }
+        return contentData == nil ? nil : content.firstPicture
+    }
+
+    /// Stores `content`. A note without attachments keeps only `text`, as before phase 9.
     func setContent(_ content: NoteContent) {
-        let data = content.hasDrawings ? content.encoded() : nil
+        let data = content.hasAttachments ? content.encoded() : nil
         if contentData != data { contentData = data }
         if text != content.plainText { text = content.plainText }
         if drawingData != nil { drawingData = nil }

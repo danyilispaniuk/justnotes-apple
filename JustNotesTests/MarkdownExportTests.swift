@@ -314,4 +314,48 @@ struct MarkdownExportTests {
         #expect(Set(names).count == names.count)
         #expect(names.contains("trip (2) 2.png"))
     }
+
+    // MARK: Photos and code
+
+    private func mixed() -> ExportedNote {
+        var mixed = note("Recipe", "Steps")
+        mixed.content.append(.code("let x = 1"))
+        mixed.content.append(.photo(Data([5])))
+        mixed.content.texts[2] = "Done"
+        mixed.content.append(.photo(Data([6])))
+        return mixed
+    }
+
+    @Test func photosGetJPEGsAndCodeStaysInTheMarkdown() {
+        let files = MarkdownExport.files(for: [mixed()])
+        #expect(files.map(\.name) == ["Recipe.md", "Recipe (photo).jpg", "Recipe (photo 2).jpg"])
+        #expect(files[1].content == .photo(Data([5])))
+        #expect(files[0].contents?.hasSuffix(
+            "# Recipe\n\nSteps\n\n```\nlet x = 1\n```\n\n![Photo](Recipe%20%28photo%29.jpg)\n\nDone\n\n![Photo](Recipe%20%28photo%202%29.jpg)\n") == true)
+        #expect(files[0].contents?.contains("photos: 2\n---") == true)
+    }
+
+    @Test func codeFenceIsLongerThanBackticksInTheCode() {
+        #expect(MarkdownExport.codeBlock("a ``` b") == "````\na ``` b\n````")
+        #expect(MarkdownExport.codeBlock("\nx\n") == "```\nx\n```")
+    }
+
+    @Test func photoOnlyNoteIsNamedPhoto() {
+        var photoOnly = note("", "")
+        photoOnly.content.append(.photo(Data([1])))
+        #expect(MarkdownExport.baseName(for: photoOnly) == "Photo")
+    }
+
+    @Test func unchangedPhotoIsNotWrittenAgain() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = MarkdownExport.files(for: [mixed()])
+
+        let first = try MarkdownExport.write(files, to: folder, renderPNG: { _ in nil })
+        let second = try MarkdownExport.write(files, to: folder, renderPNG: { _ in nil })
+
+        #expect(first.written == 3)
+        #expect(second.written == 0)
+        #expect(try Data(contentsOf: folder.appending(path: "Recipe (photo 2).jpg")) == Data([6]))
+    }
 }

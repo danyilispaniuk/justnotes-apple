@@ -22,8 +22,13 @@ struct NoteCard: View {
                     .lineLimit(7)
             }
 
-            if let drawingData = note.firstDrawingData {
-                DrawingPreview(data: drawingData, maxHeight: 120)
+            switch note.firstPicture {
+            case .drawing(let data):
+                DrawingPreview(data: data, maxHeight: 120)
+            case .photo(let data):
+                PhotoView(data: data, maxHeight: 120)
+            case .code, nil:
+                EmptyView()
             }
 
             Text(note.updatedAt.formatted(date: .abbreviated, time: .shortened))
