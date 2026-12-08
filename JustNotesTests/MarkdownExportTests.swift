@@ -135,4 +135,21 @@ struct MarkdownExportTests {
 
         #expect(try mdFiles(in: folder) == ["My own.md"])
     }
+
+    // MARK: Drawings
+
+    @Test func drawingIsMarkedInTheFrontMatter() {
+        var withDrawing = note("Sketch")
+        withDrawing.hasDrawing = true
+
+        #expect(MarkdownExport.markdown(for: withDrawing).contains("drawing: true\n---"))
+        #expect(!MarkdownExport.markdown(for: note("Plain")).contains("drawing:"))
+    }
+
+    @Test func noteWithOnlyADrawingIsNamedDrawing() {
+        var drawingOnly = note("", "")
+        drawingOnly.hasDrawing = true
+
+        #expect(MarkdownExport.baseName(for: drawingOnly) == "Drawing")
+    }
 }

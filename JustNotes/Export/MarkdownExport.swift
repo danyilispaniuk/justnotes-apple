@@ -8,13 +8,15 @@ nonisolated struct ExportedNote: Equatable, Sendable {
     var text: String
     var createdAt: Date
     var updatedAt: Date
+    /// Drawings aren't exported as images yet; the front matter says the note has one.
+    var hasDrawing = false
 }
 
 extension ExportedNote {
     @MainActor
     init(_ note: Note) {
         self.init(id: note.id, title: note.title, text: note.text,
-                  createdAt: note.createdAt, updatedAt: note.updatedAt)
+                  createdAt: note.createdAt, updatedAt: note.updatedAt, hasDrawing: note.hasDrawing)
     }
 }
 
@@ -44,13 +46,17 @@ nonisolated enum MarkdownExport {
 
     /// Front matter with the note's id and dates, then the title as a heading, then the text.
     static func markdown(for note: ExportedNote) -> String {
-        let frontMatter = [
+        var frontMatterLines = [
             "---",
             "id: \(note.id.uuidString)",
             "created: \(note.createdAt.ISO8601Format())",
             "updated: \(note.updatedAt.ISO8601Format())",
-            "---",
-        ].joined(separator: "\n")
+        ]
+        if note.hasDrawing {
+            frontMatterLines.append("drawing: true")
+        }
+        frontMatterLines.append("---")
+        let frontMatter = frontMatterLines.joined(separator: "\n")
 
         var sections = [frontMatter]
         let heading = singleLine(note.title)
@@ -85,7 +91,10 @@ nonisolated enum MarkdownExport {
         }
         name = String(name.trimmingCharacters(in: .whitespaces).prefix(maxNameLength))
             .trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? "Untitled" : name
+        if name.isEmpty {
+            return note.hasDrawing ? "Drawing" : "Untitled"
+        }
+        return name
     }
 
     /// One file per note. Notes with the same name get " 2", " 3"… in the order they were

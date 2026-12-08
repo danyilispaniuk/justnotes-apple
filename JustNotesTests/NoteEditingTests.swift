@@ -83,6 +83,53 @@ struct NoteEditingTests {
         #expect(try noteCount() == 1)
     }
 
+    // MARK: Drawings
+
+    private let drawing = Data([1, 2, 3])
+
+    @Test func noteWithOnlyADrawingIsCreated() throws {
+        let result = NoteEditing.save(title: "", text: " ", drawing: drawing, to: nil, in: context, now: now)
+
+        guard case .created(let note) = result else {
+            Issue.record("Expected .created, got \(result)")
+            return
+        }
+        #expect(note.drawingData == drawing)
+        #expect(note.hasDrawing)
+    }
+
+    @Test func addingADrawingUpdatesTheNote() throws {
+        let note = try insertNote()
+
+        let result = NoteEditing.save(title: "Shopping", text: "Milk", drawing: drawing, to: note, in: context, now: now)
+
+        #expect(result == .updated(note))
+        #expect(note.drawingData == drawing)
+        #expect(note.updatedAt == now)
+    }
+
+    @Test func unchangedDrawingKeepsTheDate() throws {
+        let note = Note(title: "", text: "", createdAt: earlier, drawingData: drawing)
+        context.insert(note)
+        try context.save()
+
+        let result = NoteEditing.save(title: "", text: "", drawing: drawing, to: note, in: context, now: now)
+
+        #expect(result == .unchanged)
+        #expect(note.updatedAt == earlier)
+    }
+
+    @Test func clearingTheOnlyDrawingDeletesTheNote() throws {
+        let note = Note(title: "", text: "", createdAt: earlier, drawingData: drawing)
+        context.insert(note)
+        try context.save()
+
+        let result = NoteEditing.save(title: "", text: "", drawing: nil, to: note, in: context, now: now)
+
+        #expect(result == .deleted)
+        #expect(try noteCount() == 0)
+    }
+
     @Test func savingDeletedNoteDoesNothing() throws {
         let note = try insertNote()
         NoteEditing.delete(note, in: context)

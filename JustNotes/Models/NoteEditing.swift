@@ -18,6 +18,7 @@ enum NoteEditing {
     static func save(
         title: String,
         text: String,
+        drawing: Data? = nil,
         to note: Note?,
         in context: ModelContext,
         now: Date = .now
@@ -28,24 +29,29 @@ enum NoteEditing {
             return .unchanged
         }
 
+        // A drawing alone is enough to keep a note.
         let isEmpty = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && drawing == nil
 
         let result: NoteSaveResult
         switch (note, isEmpty) {
         case (nil, true):
             return .discarded
         case (nil, false):
-            let newNote = Note(title: title, text: text, createdAt: now)
+            let newNote = Note(title: title, text: text, createdAt: now, drawingData: drawing)
             context.insert(newNote)
             result = .created(newNote)
         case (let note?, true):
             context.delete(note)
             result = .deleted
         case (let note?, false):
-            guard note.title != title || note.text != text else { return .unchanged }
+            guard note.title != title || note.text != text || note.drawingData != drawing else { return .unchanged }
             note.title = title
             note.text = text
+            if note.drawingData != drawing {
+                note.drawingData = drawing
+            }
             // Bumping `updatedAt` moves the note to the top of the main page.
             note.updatedAt = now
             result = .updated(note)

@@ -9,7 +9,7 @@ struct NoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Title is always shown in full; text grows from 1 to 7 lines, like Google Keep.
-            // Either one may be empty, but never both (the editor removes empty notes).
+            // Either one may be empty (a note can be only a drawing); the editor removes empty notes.
             if !note.title.isEmpty {
                 Text(note.title)
                     .font(.headline)
@@ -20,6 +20,10 @@ struct NoteCard: View {
                 Text(note.text)
                     .font(.subheadline)
                     .lineLimit(7)
+            }
+
+            if let drawingData = note.drawingData {
+                DrawingPreview(data: drawingData, maxHeight: 120)
             }
 
             Text(note.updatedAt.formatted(date: .abbreviated, time: .shortened))

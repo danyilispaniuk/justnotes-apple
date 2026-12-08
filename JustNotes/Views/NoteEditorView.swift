@@ -15,6 +15,9 @@ struct NoteEditorView: View {
     @State private var note: Note?
     @State private var title: String
     @State private var text: String
+    /// The note's PencilKit drawing, or nil. Edited in `DrawingEditorView` on iPhone and iPad.
+    @State private var drawingData: Data?
+    @State private var isDrawing = false
     @State private var noteToDelete: Note?
     @State private var isShowingSummary = false
     /// Hidden on devices and OS versions without Apple Intelligence.
@@ -28,6 +31,7 @@ struct NoteEditorView: View {
         _note = State(initialValue: note)
         _title = State(initialValue: note?.title ?? "")
         _text = State(initialValue: note?.text ?? "")
+        _drawingData = State(initialValue: note?.drawingData)
         self.onDelete = onDelete
     }
 
@@ -49,6 +53,10 @@ struct NoteEditorView: View {
                     }
                 }
 
+            if let drawingData {
+                drawingPreview(drawingData)
+            }
+
             if let note {
                 Text("Edited \(note.updatedAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption)
@@ -62,6 +70,16 @@ struct NoteEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            #if os(iOS) || os(visionOS)
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    endEditing()
+                    isDrawing = true
+                } label: {
+                    Label("Draw", systemImage: "pencil.tip.crop.circle")
+                }
+            }
+            #endif
             if summaryAvailability != .unsupported {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -90,6 +108,15 @@ struct NoteEditorView: View {
             }
         }
         .deleteNoteConfirmation(for: $noteToDelete, perform: delete)
+        #if os(iOS)
+        .fullScreenCover(isPresented: $isDrawing, onDismiss: save) {
+            DrawingEditorView(drawingData: $drawingData)
+        }
+        #elseif os(visionOS)
+        .sheet(isPresented: $isDrawing, onDismiss: save) {
+            DrawingEditorView(drawingData: $drawingData)
+        }
+        #endif
         .sheet(isPresented: $isShowingSummary) {
             SummarySheet(title: title, text: text) { summary in
                 text = summary + "\n\n" + text
@@ -149,6 +176,23 @@ struct NoteEditorView: View {
         #endif
     }
 
+    /// Tapping the drawing opens it for editing on iPhone and iPad; the Mac only shows it.
+    @ViewBuilder
+    private func drawingPreview(_ data: Data) -> some View {
+        #if os(iOS) || os(visionOS)
+        Button {
+            endEditing()
+            isDrawing = true
+        } label: {
+            DrawingPreview(data: data, maxHeight: 180)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the drawing")
+        #else
+        DrawingPreview(data: data, maxHeight: 180)
+        #endif
+    }
+
     private var isBlank: Bool {
         title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -171,7 +215,7 @@ struct NoteEditorView: View {
     }
 
     private func save() {
-        switch NoteEditing.save(title: title, text: text, to: note, in: modelContext) {
+        switch NoteEditing.save(title: title, text: text, drawing: drawingData, to: note, in: modelContext) {
         case .created(let saved), .updated(let saved):
             note = saved
         case .deleted:
@@ -186,6 +230,7 @@ struct NoteEditorView: View {
         note = nil
         title = ""
         text = ""
+        drawingData = nil
         NoteEditing.delete(deleted, in: modelContext)
         if let onDelete {
             onDelete()
