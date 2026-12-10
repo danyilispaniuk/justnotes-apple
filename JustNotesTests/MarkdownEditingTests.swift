@@ -173,3 +173,77 @@ struct MarkdownStylingTests {
         #expect(card == "Trip\n• tickets\n2. hotel bus")
     }
 }
+
+struct HighlightTests {
+    private func apply(_ color: HighlightColor?, to marked: String) -> String {
+        var text = marked
+        var selection: NSRange
+        if let open = text.range(of: "«"), let close = text.range(of: "»") {
+            let start = (String(text[..<open.lowerBound]) as NSString).length
+            let length = (String(text[open.upperBound..<close.lowerBound]) as NSString).length
+            text = text.replacingOccurrences(of: "«", with: "").replacingOccurrences(of: "»", with: "")
+            selection = NSRange(location: start, length: length)
+        } else {
+            let cursor = text.range(of: "|")!
+            selection = NSRange(location: (String(text[..<cursor.lowerBound]) as NSString).length, length: 0)
+            text.removeSubrange(cursor)
+        }
+        let edit = MarkdownEditing.edit(for: .highlight(color), in: text, selection: selection)
+        let result = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement) as NSString
+        if edit.selection.length > 0 {
+            return result.replacingCharacters(in: edit.selection, with: "«" + result.substring(with: edit.selection) + "»")
+        }
+        return result.replacingCharacters(in: NSRange(location: edit.selection.location, length: 0), with: "|")
+    }
+
+    @Test func yellowUsesEqualsMarks() {
+        #expect(apply(.yellow, to: "a «word» b") == "a ==«word»== b")
+    }
+
+    @Test func otherColorsUseMarkTags() {
+        #expect(apply(.green, to: "«word»") == "<mark style=\"background: palegreen\">«word»</mark>")
+    }
+
+    @Test func anotherColorReplacesTheHighlight() {
+        #expect(apply(.blue, to: "==«word»==") == "<mark style=\"background: lightskyblue\">«word»</mark>")
+        #expect(apply(.yellow, to: "<mark style=\"background: plum\">«word»</mark>") == "==«word»==")
+    }
+
+    @Test func sameColorOrRemoveTakesTheHighlightOff() {
+        #expect(apply(.yellow, to: "==«word»==") == "«word»")
+        #expect(apply(nil, to: "<mark style=\"background: pink\">«word»</mark>") == "«word»")
+        #expect(apply(nil, to: "«==word==»") == "«word»")
+    }
+
+    @Test func removeWithoutAHighlightChangesNothing() {
+        #expect(apply(nil, to: "a «word» b") == "a «word» b")
+    }
+
+    @Test func cursorGetsAnEmptyHighlight() {
+        #expect(apply(.yellow, to: "a |") == "a ==|==")
+    }
+
+    @Test func highlightsAreStyledWithTheirColor() {
+        let text = "==sun== and <mark style=\"background: palegreen\">grass</mark> and <mark>plain</mark>"
+        let found = MarkdownStyling.runs(in: text).filter { $0.style != .marker }
+            .map { ((text as NSString).substring(with: $0.range), $0.style) }
+        #expect(found.map(\.0) == ["sun", "grass", "plain"])
+        #expect(found.map(\.1) == [.highlight(.yellow), .highlight(.green), .highlight(.yellow)])
+    }
+
+    @Test func unknownCSSColorIsYellow() {
+        #expect(HighlightColor(cssName: "Tomato") == .yellow)
+        #expect(HighlightColor(cssName: " PaleGreen ") == .green)
+        #expect(HighlightColor(cssName: "blue") == .blue)
+    }
+
+    @Test func marksAreRemovedForCardsAndFileNames() {
+        let line = "==Plan== for <mark style=\"background: plum\">Rome</mark>"
+        #expect(MarkdownStyling.plainLine(line) == "Plan for Rome")
+        #expect(String(MarkdownStyling.cardText(line).characters) == "Plan for Rome")
+    }
+
+    @Test func equalsInProseIsNotAHighlight() {
+        #expect(MarkdownStyling.inlineSpans(in: "if a == b then c == d").isEmpty)
+    }
+}

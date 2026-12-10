@@ -224,11 +224,25 @@ struct NoteEditorView: View {
                 Label("Strikethrough", systemImage: "strikethrough")
             }
             .keyboardShortcut("x", modifiers: [.command, .shift])
+            Menu {
+                ForEach(HighlightColor.allCases, id: \.self) { color in
+                    Button { format(.highlight(color)) } label: {
+                        Label(color.name, systemImage: "circle.fill")
+                    }
+                    .keyboardShortcut(color == .yellow ? KeyboardShortcut("h", modifiers: [.command, .shift]) : nil)
+                }
+                Divider()
+                Button(role: .destructive) { format(.highlight(nil)) } label: {
+                    Label("Remove Highlight", systemImage: "xmark")
+                }
+            } label: {
+                Label("Highlight", systemImage: "highlighter")
+            }
         } label: {
             Label("Format", systemImage: "textformat")
         }
         .disabled(textSelection == nil)
-        .help("Headings, lists, underline and strikethrough")
+        .help("Headings, lists, underline, strikethrough and highlight")
     }
 
     /// Asks the text part last edited to make the command's edit at its selection.

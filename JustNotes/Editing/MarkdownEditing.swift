@@ -8,6 +8,8 @@ nonisolated enum FormatAction: Equatable, Sendable {
     case numberedList
     case underline
     case strikethrough
+    /// Highlights the selection in a color, or removes its highlight when nil.
+    case highlight(HighlightColor?)
 }
 
 /// Turns formatting commands and Return in lists into `CodeEdit`s on Markdown text (see
@@ -21,6 +23,7 @@ nonisolated enum MarkdownEditing {
         case .numberedList: toggleList(numbered: true, in: text, selection: selection)
         case .underline: toggleInline(open: "<u>", close: "</u>", in: text, selection: selection)
         case .strikethrough: toggleInline(open: "~~", close: "~~", in: text, selection: selection)
+        case .highlight(let color): highlight(color, in: text, selection: selection)
         }
     }
 
@@ -62,31 +65,65 @@ nonisolated enum MarkdownEditing {
     /// with the cursor between, or removes an empty pair the cursor is in.
     static func toggleInline(open: String, close: String, in text: String, selection: NSRange) -> CodeEdit {
         let string = text as NSString
-        let openLength = (open as NSString).length
-        let closeLength = (close as NSString).length
         let selection = clamped(selection, in: string)
-        let selected = string.substring(with: selection)
+        if let wrap = existingWrap(open: open, close: close, in: string, selection: selection) {
+            return unwrap(wrap, in: string)
+        }
+        return CodeEdit(range: selection, replacement: open + string.substring(with: selection) + close,
+                        selection: NSRange(location: selection.location + (open as NSString).length, length: selection.length))
+    }
 
-        // The marks are selected too: "«~~word~~»" → "«word»".
-        if selected.count >= open.count + close.count, selected.hasPrefix(open), selected.hasSuffix(close) {
-            let inner = (selected as NSString).substring(with: NSRange(location: openLength,
-                                                                       length: (selected as NSString).length - openLength - closeLength))
-            return CodeEdit(range: selection, replacement: inner,
-                            selection: NSRange(location: selection.location, length: (inner as NSString).length))
+    /// Highlights the selection in `color`. A selection that's already highlighted gets the
+    /// new color, or loses its highlight when it's the same color or `color` is nil. With no
+    /// selection, inserts an empty highlight at the cursor (or removes the one it's in).
+    static func highlight(_ color: HighlightColor?, in text: String, selection: NSRange) -> CodeEdit {
+        let string = text as NSString
+        let selection = clamped(selection, in: string)
+
+        for existing in HighlightColor.allCases {
+            guard let wrap = existingWrap(open: existing.openMark, close: existing.closeMark, in: string, selection: selection)
+            else { continue }
+            guard let color, color != existing else { return unwrap(wrap, in: string) }
+            let inner = string.substring(with: wrap.inner)
+            return CodeEdit(range: wrap.whole, replacement: color.openMark + inner + color.closeMark,
+                            selection: NSRange(location: wrap.whole.location + (color.openMark as NSString).length,
+                                               length: wrap.inner.length))
         }
 
-        // The marks are right around the selection or the cursor: "~~«word»~~" → "«word»".
+        guard let color else {
+            // Nothing to remove: change nothing, keep the selection.
+            return CodeEdit(range: NSRange(location: selection.location, length: 0), replacement: "", selection: selection)
+        }
+        return CodeEdit(range: selection, replacement: color.openMark + string.substring(with: selection) + color.closeMark,
+                        selection: NSRange(location: selection.location + (color.openMark as NSString).length,
+                                           length: selection.length))
+    }
+
+    /// Marks already around the selection: selected with it ("«~~word~~»") or right
+    /// around it or the cursor ("~~«word»~~"). `whole` includes the marks, `inner` doesn't.
+    private static func existingWrap(open: String, close: String, in string: NSString,
+                                     selection: NSRange) -> (whole: NSRange, inner: NSRange)? {
+        let openLength = (open as NSString).length
+        let closeLength = (close as NSString).length
+        let selected = string.substring(with: selection)
+        if selection.length >= openLength + closeLength, selected.hasPrefix(open), selected.hasSuffix(close) {
+            return (selection, NSRange(location: selection.location + openLength,
+                                       length: selection.length - openLength - closeLength))
+        }
         let before = NSRange(location: selection.location - openLength, length: openLength)
         let after = NSRange(location: NSMaxRange(selection), length: closeLength)
         if before.location >= 0, NSMaxRange(after) <= string.length,
-           string.substring(with: before) == open, string.substring(with: after) == close {
-            let whole = NSRange(location: before.location, length: openLength + selection.length + closeLength)
-            return CodeEdit(range: whole, replacement: selected,
-                            selection: NSRange(location: before.location, length: selection.length))
+           string.substring(with: before).caseInsensitiveCompare(open) == .orderedSame,
+           string.substring(with: after).caseInsensitiveCompare(close) == .orderedSame {
+            return (NSRange(location: before.location, length: openLength + selection.length + closeLength), selection)
         }
+        return nil
+    }
 
-        return CodeEdit(range: selection, replacement: open + selected + close,
-                        selection: NSRange(location: selection.location + openLength, length: selection.length))
+    /// Removes the marks and selects the text that was inside them.
+    private static func unwrap(_ wrap: (whole: NSRange, inner: NSRange), in string: NSString) -> CodeEdit {
+        CodeEdit(range: wrap.whole, replacement: string.substring(with: wrap.inner),
+                 selection: NSRange(location: wrap.whole.location, length: wrap.inner.length))
     }
 
     // MARK: Return in lists

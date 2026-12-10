@@ -119,6 +119,8 @@ extension NoteTextView: NSViewRepresentable {
                 storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: run.range)
             case .underline:
                 storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: run.range)
+            case .highlight(let color):
+                storage.addAttribute(.backgroundColor, value: NSColor(color.color), range: run.range)
             }
         }
         storage.endEditing()
@@ -264,6 +266,8 @@ extension NoteTextView: UIViewRepresentable {
                 storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: run.range)
             case .underline:
                 storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: run.range)
+            case .highlight(let color):
+                storage.addAttribute(.backgroundColor, value: UIColor(color.color), range: run.range)
             }
         }
         storage.endEditing()

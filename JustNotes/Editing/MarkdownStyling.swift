@@ -9,6 +9,8 @@ import SwiftUI
 /// - Lists: `- ` (also `* ` and `• `) for bullets, `1. ` (or `1) `) for numbers, optionally indented.
 /// - Strikethrough: `~~text~~` (GitHub Markdown).
 /// - Underline: `<u>text</u>` (Markdown has none; the HTML tag works in Obsidian, GitHub, VS Code).
+/// - Highlight: `==text==` in yellow (Obsidian, Typora, iA Writer), other colors as
+///   `<mark style="background: palegreen">text</mark>` (see `HighlightColor`).
 nonisolated enum MarkdownStyling {
     enum Style: Equatable, Sendable {
         /// A whole heading line, marks included.
@@ -19,6 +21,7 @@ nonisolated enum MarkdownStyling {
         case marker
         case strikethrough
         case underline
+        case highlight(HighlightColor)
     }
 
     struct Run: Equatable, Sendable {
@@ -31,6 +34,42 @@ nonisolated enum MarkdownStyling {
         pattern: "^([ \\t]*)([-*•]|[0-9]{1,9}[.)])[ \\t]+", options: .anchorsMatchLines)
     static let strikethroughPattern = try! NSRegularExpression(pattern: "~~(?=\\S)([^\\n]*?\\S)~~")
     static let underlinePattern = try! NSRegularExpression(pattern: "<u>([^\\n]+?)</u>", options: .caseInsensitive)
+    /// `==text==`: the yellow highlight.
+    static let highlightPattern = try! NSRegularExpression(pattern: "==(?=\\S)([^\\n]*?\\S)==")
+    /// `<mark>text</mark>`, optionally `<mark style="background: NAME">`: group 1 is the color, group 2 the text.
+    static let markPattern = try! NSRegularExpression(
+        pattern: "<mark(?:\\s+style=\"background(?:-color)?:\\s*([^\";]+?)\\s*;?\\s*\")?>([^\\n]+?)</mark>",
+        options: .caseInsensitive)
+
+    /// An inline style in a text: the whole match with its marks, and the styled text inside.
+    struct InlineSpan: Equatable, Sendable {
+        var whole: NSRange
+        var inner: NSRange
+        var style: Style
+    }
+
+    /// Strikethrough, underline and highlights, in the order they appear.
+    static func inlineSpans(in text: String) -> [InlineSpan] {
+        let string = text as NSString
+        let all = NSRange(location: 0, length: string.length)
+        var spans: [InlineSpan] = []
+        for match in strikethroughPattern.matches(in: text, range: all) {
+            spans.append(InlineSpan(whole: match.range, inner: match.range(at: 1), style: .strikethrough))
+        }
+        for match in underlinePattern.matches(in: text, range: all) {
+            spans.append(InlineSpan(whole: match.range, inner: match.range(at: 1), style: .underline))
+        }
+        for match in highlightPattern.matches(in: text, range: all) {
+            spans.append(InlineSpan(whole: match.range, inner: match.range(at: 1), style: .highlight(.yellow)))
+        }
+        for match in markPattern.matches(in: text, range: all) {
+            let colorRange = match.range(at: 1)
+            let color = colorRange.location == NSNotFound ? HighlightColor.yellow
+                : HighlightColor(cssName: string.substring(with: colorRange))
+            spans.append(InlineSpan(whole: match.range, inner: match.range(at: 2), style: .highlight(color)))
+        }
+        return spans.sorted { $0.whole.location < $1.whole.location }
+    }
 
     /// Where to apply each style, in UTF-16 ranges of `text`. Headings come first, so their
     /// font is set before the marks inside them are dimmed.
@@ -49,21 +88,20 @@ nonisolated enum MarkdownStyling {
             runs.append(Run(range: NSRange(location: NSMaxRange(indent), length: match.range.length - indent.length),
                             style: .listMarker))
         }
-        for (pattern, style, open, close) in [(strikethroughPattern, Style.strikethrough, 2, 2),
-                                              (underlinePattern, Style.underline, 3, 4)] {
-            for match in pattern.matches(in: text, range: all) {
-                runs.append(Run(range: match.range(at: 1), style: style))
-                runs.append(Run(range: NSRange(location: match.range.location, length: open), style: .marker))
-                runs.append(Run(range: NSRange(location: NSMaxRange(match.range) - close, length: close), style: .marker))
-            }
+        for span in inlineSpans(in: text) {
+            runs.append(Run(range: span.inner, style: span.style))
+            runs.append(Run(range: NSRange(location: span.whole.location, length: span.inner.location - span.whole.location),
+                            style: .marker))
+            runs.append(Run(range: NSRange(location: NSMaxRange(span.inner), length: NSMaxRange(span.whole) - NSMaxRange(span.inner)),
+                            style: .marker))
         }
         return runs
     }
 
     // MARK: Plain text
 
-    /// One line without its Markdown: no heading or list marks, no `~~` or `<u>` tags.
-    /// Used for file names.
+    /// One line without its Markdown: no heading or list marks, no `~~`, `<u>`, `==` or
+    /// `<mark>` tags. Used for file names.
     static func plainLine(_ line: String) -> String {
         var line = line
         for pattern in [headingPattern, listPattern] {
@@ -73,11 +111,13 @@ nonisolated enum MarkdownStyling {
         return stripInlineMarks(line)
     }
 
+    /// `text` with the inline marks removed (inner spans first, so nested marks go too).
     private static func stripInlineMarks(_ text: String) -> String {
         var text = text
-        for pattern in [strikethroughPattern, underlinePattern] {
+        for (pattern, template) in [(strikethroughPattern, "$1"), (underlinePattern, "$1"),
+                                    (highlightPattern, "$1"), (markPattern, "$2")] {
             text = pattern.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length),
-                                                    withTemplate: "$1")
+                                                    withTemplate: template)
         }
         return text
     }
@@ -121,29 +161,24 @@ nonisolated enum MarkdownStyling {
     /// `line` with `~~` and `<u>` removed and their text styled.
     private static func inlineStyled(_ line: String) -> AttributedString {
         let nsLine = line as NSString
-        let all = NSRange(location: 0, length: nsLine.length)
-        var spans: [(range: NSRange, inner: NSRange, style: Style)] = []
-        for match in strikethroughPattern.matches(in: line, range: all) {
-            spans.append((match.range, match.range(at: 1), .strikethrough))
-        }
-        for match in underlinePattern.matches(in: line, range: all) {
-            spans.append((match.range, match.range(at: 1), .underline))
-        }
-        // Overlapping spans (one inside the other) are rare; keep the first of each overlap.
-        spans.sort { $0.range.location < $1.range.location }
-
         var result = AttributedString()
         var position = 0
-        for span in spans where span.range.location >= position {
-            result += AttributedString(nsLine.substring(with: NSRange(location: position, length: span.range.location - position)))
+        // Overlapping spans (one inside the other) are rare; keep the first of each overlap.
+        for span in inlineSpans(in: line) where span.whole.location >= position {
+            result += AttributedString(nsLine.substring(with: NSRange(location: position, length: span.whole.location - position)))
             var styled = AttributedString(stripInlineMarks(nsLine.substring(with: span.inner)))
-            if span.style == .strikethrough {
+            switch span.style {
+            case .strikethrough:
                 styled.strikethroughStyle = Text.LineStyle.single
-            } else {
+            case .underline:
                 styled.underlineStyle = Text.LineStyle.single
+            case .highlight(let color):
+                styled.backgroundColor = color.color
+            case .heading, .listMarker, .marker:
+                break
             }
             result += styled
-            position = NSMaxRange(span.range)
+            position = NSMaxRange(span.whole)
         }
         result += AttributedString(nsLine.substring(from: position))
         return result
@@ -157,5 +192,49 @@ nonisolated enum MarkdownStyling {
             range.length -= 1
         }
         return range
+    }
+}
+
+/// The highlight colors in the Format menu. Yellow is written `==text==`; the others as
+/// `<mark style="background: NAME">text</mark>` with a light CSS color name, which Obsidian
+/// and VS Code's preview show (GitHub shows them all as yellow `<mark>`).
+nonisolated enum HighlightColor: String, CaseIterable, Sendable {
+    case yellow, green, blue, pink, purple, orange
+
+    /// For the menu.
+    var name: String { rawValue.capitalized }
+
+    /// The CSS color written in the Markdown.
+    var cssName: String {
+        switch self {
+        case .yellow: "yellow"
+        case .green: "palegreen"
+        case .blue: "lightskyblue"
+        case .pink: "pink"
+        case .purple: "plum"
+        case .orange: "peachpuff"
+        }
+    }
+
+    var openMark: String { self == .yellow ? "==" : "<mark style=\"background: \(cssName)\">" }
+    var closeMark: String { self == .yellow ? "==" : "</mark>" }
+
+    /// The color for a CSS name or one of the color names; an unknown one is yellow.
+    init(cssName: String) {
+        let name = cssName.trimmingCharacters(in: .whitespaces).lowercased()
+        self = Self.allCases.first { $0.cssName == name || $0.rawValue == name } ?? .yellow
+    }
+
+    /// See-through, so the text stays readable in light and dark mode.
+    var color: Color {
+        let base: Color = switch self {
+        case .yellow: .yellow
+        case .green: .green
+        case .blue: .blue
+        case .pink: .pink
+        case .purple: .purple
+        case .orange: .orange
+        }
+        return base.opacity(0.35)
     }
 }
