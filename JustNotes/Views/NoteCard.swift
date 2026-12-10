@@ -17,7 +17,8 @@ struct NoteCard: View {
             }
 
             if !note.text.isEmpty {
-                Text(note.text)
+                // Headings, lists, underline and strikethrough without their Markdown marks.
+                Text(MarkdownStyling.cardText(note.text))
                     .font(.subheadline)
                     .lineLimit(7)
             }

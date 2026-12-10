@@ -166,7 +166,8 @@ nonisolated enum MarkdownExport {
     /// when there's no title.
     static func baseName(for note: ExportedNote) -> String {
         let title = singleLine(note.title)
-        let source = title.isEmpty ? firstLine(of: note.text) : title
+        // The first line without its Markdown marks ("# Plan" → "Plan").
+        let source = title.isEmpty ? MarkdownStyling.plainLine(firstLine(of: note.text)) : title
 
         let unsafe = CharacterSet(charactersIn: "/\\:*?\"<>|")
             .union(.controlCharacters)

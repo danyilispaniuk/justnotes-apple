@@ -1,7 +1,8 @@
 import Foundation
 
-/// A change to make in a code snippet instead of the one the user typed: replace `range`
-/// (UTF-16, like `NSRange` in UIKit and AppKit) with `replacement`, then select `selection`.
+/// A change for a text view to make instead of the one the user typed (or for a Format
+/// command): replace `range` (UTF-16, like `NSRange` in UIKit and AppKit) with
+/// `replacement`, then select `selection`. Used by `CodeEditing` and `MarkdownEditing`.
 nonisolated struct CodeEdit: Equatable, Sendable {
     var range: NSRange
     var replacement: String

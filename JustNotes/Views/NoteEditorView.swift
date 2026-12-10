@@ -32,6 +32,10 @@ struct NoteEditorView: View {
     /// snippet being edited. nil: at the end.
     @State private var insertionPoint: NoteContent.Position?
     @State private var focusRequest: (target: FocusTarget, id: UUID)?
+    /// The text part last edited and its selection, for the Format menu.
+    @State private var textSelection: (index: Int, range: NSRange)?
+    /// A Format command for one text part's view to make.
+    @State private var formatRequest: (index: Int, request: NoteTextView.EditRequest)?
     /// A text part or code snippet has the keyboard focus (they aren't in `focusedField`).
     @State private var isEditingText = false
     @State private var isDrawing = false
@@ -105,6 +109,9 @@ struct NoteEditorView: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                formatMenu
+            }
+            ToolbarItem(placement: .primaryAction) {
                 insertMenu
             }
             if summaryAvailability != .unsupported {
@@ -172,10 +179,64 @@ struct NoteEditorView: View {
             if note == nil { focusedField = .title }
             summaryAvailability = NoteSummarizer.availability
         }
+        // Text parts are counted again when attachments come or go; an old selection could
+        // point at the wrong part.
+        .onChange(of: content.attachments.count) {
+            textSelection = nil
+            formatRequest = nil
+        }
         .onDisappear(perform: save)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { save() }
         }
+    }
+
+    // MARK: Format
+
+    /// Headings h1–h6, lists, underline and strikethrough for the text part being edited.
+    /// The text stays Markdown; the text view styles it.
+    private var formatMenu: some View {
+        Menu {
+            Menu {
+                Button("Normal Text") { format(.heading(nil)) }
+                    .keyboardShortcut("0", modifiers: [.command, .option])
+                ForEach(1...6, id: \.self) { level in
+                    Button("Heading \(level)") { format(.heading(level)) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(level)")), modifiers: [.command, .option])
+                }
+            } label: {
+                Label("Heading", systemImage: "textformat.size")
+            }
+            Button { format(.bulletList) } label: {
+                Label("Bulleted List", systemImage: "list.bullet")
+            }
+            .keyboardShortcut("8", modifiers: [.command, .shift])
+            Button { format(.numberedList) } label: {
+                Label("Numbered List", systemImage: "list.number")
+            }
+            .keyboardShortcut("7", modifiers: [.command, .shift])
+            Divider()
+            Button { format(.underline) } label: {
+                Label("Underline", systemImage: "underline")
+            }
+            .keyboardShortcut("u", modifiers: .command)
+            Button { format(.strikethrough) } label: {
+                Label("Strikethrough", systemImage: "strikethrough")
+            }
+            .keyboardShortcut("x", modifiers: [.command, .shift])
+        } label: {
+            Label("Format", systemImage: "textformat")
+        }
+        .disabled(textSelection == nil)
+        .help("Headings, lists, underline and strikethrough")
+    }
+
+    /// Asks the text part last edited to make the command's edit at its selection.
+    private func format(_ action: FormatAction) {
+        guard let textSelection, content.texts.indices.contains(textSelection.index) else { return }
+        let edit = MarkdownEditing.edit(for: action, in: content.texts[textSelection.index],
+                                        selection: textSelection.range)
+        formatRequest = (textSelection.index, NoteTextView.EditRequest(edit: edit))
     }
 
     // MARK: Insert
@@ -293,8 +354,10 @@ struct NoteEditorView: View {
             text: textBinding(index),
             style: .prose,
             focusRequest: focusRequest?.target == .text(index) ? focusRequest?.id : nil,
-            onSelectionChange: { offset in
-                insertionPoint = NoteContent.Position(textIndex: index, offset: offset)
+            editRequest: formatRequest?.index == index ? formatRequest?.request : nil,
+            onSelectionChange: { range in
+                insertionPoint = NoteContent.Position(textIndex: index, offset: range.location)
+                textSelection = (index, range)
             },
             onEditingChange: { isEditingText = $0 }
         )
@@ -374,6 +437,7 @@ struct NoteEditorView: View {
                 focusRequest: focusRequest?.target == .code(index) ? focusRequest?.id : nil,
                 onSelectionChange: { _ in
                     insertionPoint = NoteContent.Position(textIndex: index + 1, offset: 0)
+                    textSelection = nil
                 },
                 onEditingChange: { isEditingText = $0 }
             )
